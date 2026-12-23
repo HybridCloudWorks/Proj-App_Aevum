@@ -6,8 +6,12 @@ import { getCurrentUser, signOut } from "./auth";
 vi.mock("firebase/auth", () => {
   const provider = { addScope: vi.fn().mockReturnThis() };
   return {
-    GoogleAuthProvider: vi.fn(() => provider),
-    OAuthProvider: vi.fn(() => provider),
+    GoogleAuthProvider: vi.fn(function () {
+      return provider;
+    }),
+    OAuthProvider: vi.fn(function () {
+      return provider;
+    }),
     signInWithPopup: vi.fn(),
     signInWithEmailAndPassword: vi.fn(),
     createUserWithEmailAndPassword: vi.fn(),
@@ -46,7 +50,9 @@ describe("auth service", () => {
   it("returns the Firebase sign-out error", async () => {
     const error = new Error("Sign out failed");
     vi.mocked(firebaseSignOut).mockRejectedValue(error);
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
 
     await expect(signOut()).resolves.toEqual({
       success: false,

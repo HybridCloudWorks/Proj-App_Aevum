@@ -19,14 +19,9 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@types/react-dom"
         update-types: ["version-update:semver-major"]
-      # Vitest 5 and jsdom 30 do not run on the Node.js 20 this project builds on, and Vitest 5
-      # removed the --minWorkers flag the workflow uses.
-      - dependency-name: vitest
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "@vitest/coverage-v8"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: jsdom
-        update-types: ["version-update:semver-major"]
+      # 0.5 needs the newer ESLint configuration format; this project still uses .eslintrc.
+      - dependency-name: eslint-plugin-react-refresh
+        versions: [">=0.5.0"]
 
   - package-ecosystem: pub
     directory: /apps/mobile
