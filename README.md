@@ -13,12 +13,16 @@ Aevum is organized as a unified monorepo containing both the web and native mobi
 
 ### 🧩 Core Modules
 
-| Path              | Platform  | Tech Stack                        | Status      |
-| :---------------- | :-------- | :-------------------------------- | :---------- |
-| `apps/web`        | Web/PWA   | React 18, Vite, Tailwind, GDEF    | Refactoring |
-| `apps/mobile`     | Native    | Flutter Stable, MAD Best Factors  | Active Dev  |
-| `docs/`           | Shared    | Strategic Docs & Design Baselines | Centralized |
-| `infrastructure/` | DevSecOps | Firebase Rules, Terraform, CI/CD  | Locked      |
+| Path              | Platform  | Tech Stack                       | Status                                          |
+| :---------------- | :-------- | :------------------------------- | :---------------------------------------------- |
+| `apps/web`        | Web       | React 18, Vite, Tailwind         | Private Beta features on, prototypes hidden     |
+| `apps/mobile`     | Native    | Flutter 3.47.9 (pinned)          | Private Beta features on, prototypes hidden     |
+| `infrastructure/` | Cloud     | Terraform, two Python functions  | Checked in CI, applied by hand                  |
+| `docs/`           | Shared    | Data contract, release, security | See the links below                             |
+
+Aevum is not released. What works today, what is a prototype and what is only planned is listed in the
+[feature registry](docs/release/feature-registry.md). What is still missing before a beta is in the
+[release checklist](docs/release/private-beta-checklist.md).
 
 ## 🚀 Quick Start
 
@@ -32,6 +36,11 @@ npm ci
 npm run dev --workspace=apps/web
 ```
 
+The web app needs your Firebase project's settings. Copy `apps/web/.env.example` to
+`apps/web/.env.local` and fill in the values from the Firebase console (Project settings, Your apps).
+`.env.local` stays on your computer; never commit it. App Check keys are explained in
+[docs/security/app-check.md](docs/security/app-check.md).
+
 ### 📱 Mobile Project
 
 ```bash
@@ -40,6 +49,10 @@ flutter pub get
 flutter run
 ```
 
+Use the pinned Flutter version, or `pubspec.lock` will change and CI will refuse it. See
+[Flutter version](docs/Flutter-Version-Management.md). Sign-in setup is in
+[mobile sign-in](docs/auth/mobile-auth-setup.md).
+
 ### 🔐 Shared Infrastructure
 
 To deploy Firestore or Storage rules:
@@ -47,6 +60,30 @@ To deploy Firestore or Storage rules:
 ```bash
 firebase deploy --only firestore:rules
 ```
+
+## 🧪 Tests and CI
+
+```bash
+npm run lint
+npm test -- --run
+npm run build
+```
+
+```bash
+cd apps/mobile
+flutter analyze --no-fatal-infos --no-fatal-warnings
+flutter test
+```
+
+Every pull request runs [PR Validation](.github/workflows/validation.yml): web lint, tests, build and
+coverage, the Firebase rules in an emulator, the preservation function, both Terraform folders, and the
+Flutter analyzer, tests and Android debug build.
+
+## 🚢 Deployment
+
+The website is at [aevum-heritage.web.app](https://aevum-heritage.web.app). It is deployed by hand; there is
+no deploy workflow yet ([#241](https://github.com/HybridCloudWorks/Proj-App_Aevum/issues/241)). The cloud
+resources and their order are described in [infrastructure/README.md](infrastructure/README.md).
 
 ## 🗺️ Documentation & Mapping
 
