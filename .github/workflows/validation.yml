@@ -166,7 +166,10 @@ jobs:
           java-version: "17"
       - uses: subosito/flutter-action@v2
         with:
+          # Pinned so a new Flutter release cannot change pubspec.lock or the analyzer on its own.
+          # To move it: change this and .fvmrc, run "flutter pub get" in apps/mobile, commit the lock.
           channel: stable
+          flutter-version: "3.50.4"
           cache: true
       - name: Resolve dependencies
         working-directory: apps/mobile
