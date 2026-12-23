@@ -19,6 +19,9 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@types/react-dom"
         update-types: ["version-update:semver-major"]
+      # Tailwind 4 moves the theme settings into CSS, so every screen needs checking (#280).
+      - dependency-name: tailwindcss
+        update-types: ["version-update:semver-major"]
       # 0.5 needs the newer ESLint configuration format; this project still uses .eslintrc.
       - dependency-name: eslint-plugin-react-refresh
         versions: [">=0.5.0"]
