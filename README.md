@@ -16,7 +16,7 @@ Aevum is organized as a unified monorepo containing both the web and native mobi
 | Path              | Platform  | Tech Stack                       | Status                                          |
 | :---------------- | :-------- | :------------------------------- | :---------------------------------------------- |
 | `apps/web`        | Web       | React 18, Vite, Tailwind         | Private Beta features on, prototypes hidden     |
-| `apps/mobile`     | Native    | Flutter 3.50.4 (pinned)          | Private Beta features on, prototypes hidden     |
+| `apps/mobile`     | Native    | Flutter 3.47.9 (pinned)          | Private Beta features on, prototypes hidden     |
 | `infrastructure/` | Cloud     | Terraform, two Python functions  | Checked in CI, applied by hand                  |
 | `docs/`           | Shared    | Data contract, release, security | See the links below                             |
 
