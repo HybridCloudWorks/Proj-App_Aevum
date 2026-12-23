@@ -8,7 +8,7 @@ Run `npm ci` from the repository root. The root `package-lock.json` is the only 
 
 ## Flutter
 
-Run `flutter pub get` in `apps/mobile` with the supported stable Flutter SDK. Commit `pubspec.lock`; CI fails if dependency resolution changes it.
+Run `flutter pub get` in `apps/mobile` with the pinned Flutter SDK (see [Flutter version](../Flutter-Version-Management.md)). Commit `pubspec.lock`; CI fails if dependency resolution changes it.
 
 ## Cloud Functions
 
@@ -21,3 +21,5 @@ Each root module commits its own `.terraform.lock.hcl`. CI requires both files, 
 ## Automated updates
 
 Dependabot checks npm, pub, both Python functions, both Terraform roots, and GitHub Actions weekly. Minor and patch updates are grouped where supported; changes remain pull requests subject to the normal validation and review gates. Major updates remain isolated for explicit compatibility review.
+
+Some majors are held back in `.github/dependabot.yml` because each is a migration, not a version bump: React 19, Vitest 5 and jsdom 30. The reason is written beside each rule; remove the rule when you start that migration.

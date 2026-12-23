@@ -5,6 +5,9 @@ version: 1.0.0+1
 
 environment:
   sdk: ^3.10.3
+  # Below 3.50 on purpose: 3.50 needs Gradle 9, Android Gradle Plugin 9 and Kotlin 2.4, which is a
+  # migration of the Android build. Dependabot reads this to choose the Flutter it resolves with.
+  flutter: ">=3.44.0 <3.50.0"
 
 dependencies:
   flutter:
