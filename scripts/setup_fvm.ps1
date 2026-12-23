@@ -1,4 +1,4 @@
-Write-Host "Ensuring FVM is installed, adding Pub cache bin to user PATH, and selecting Flutter 3.41.0."
+Write-Host "Ensuring FVM is installed, adding Pub cache bin to user PATH, and selecting Flutter 3.47.9."
 
 # Pub cache bin path
 $pubBin = "$env:USERPROFILE\AppData\Local\Pub\Cache\bin"
@@ -23,9 +23,9 @@ if (-not (Test-Path $fvmExe)) {
 	exit 1
 }
 
-Write-Host "Installing and using Flutter 3.41.0 via fvm..."
-& $fvmExe install 3.41.0
-& $fvmExe use 3.41.0 --force
+Write-Host "Installing and using Flutter 3.47.9 via fvm..."
+& $fvmExe install 3.47.9
+& $fvmExe use 3.47.9 --force
 
 Write-Host "Running 'fvm flutter pub get --no-example' in apps/mobile..."
 Push-Location "apps/mobile"

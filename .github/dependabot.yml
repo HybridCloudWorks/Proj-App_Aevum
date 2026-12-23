@@ -8,6 +8,25 @@ updates:
     groups:
       web-minor-patch:
         update-types: [minor, patch]
+    # Majors that are migrations, not version bumps. Remove a rule when that migration starts.
+    ignore:
+      # React 19 needs react, react-dom, both @types packages and the testing library in one change.
+      - dependency-name: react
+        update-types: ["version-update:semver-major"]
+      - dependency-name: react-dom
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react-dom"
+        update-types: ["version-update:semver-major"]
+      # Vitest 5 and jsdom 30 do not run on the Node.js 20 this project builds on, and Vitest 5
+      # removed the --minWorkers flag the workflow uses.
+      - dependency-name: vitest
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitest/coverage-v8"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: jsdom
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: pub
     directory: /apps/mobile
