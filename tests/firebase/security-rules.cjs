@@ -1,4 +1,4 @@
-// Contract coverage target: docs/data-contract.md (v1.0.0)
+// Contract coverage target: docs/data-contract.md (v1.1.0)
 const fs = require("node:fs");
 const {
   assertFails,
