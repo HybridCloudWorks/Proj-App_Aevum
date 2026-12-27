@@ -7,17 +7,15 @@ struct PhotosView: View {
     @State private var unreadable = 0
     @State private var route = Self.firstRoute
 
-    private struct Month: Identifiable {
-        let id: Date
+    private struct Year: Identifiable {
+        let id: Int
         var photos: [Photo]
     }
 
-    private var months: [Month] {
-        let calendar = Calendar.current
-        let groups = Dictionary(grouping: session.photos) { photo in
-            calendar.dateInterval(of: .month, for: photo.date)?.start ?? photo.date
-        }
-        return groups.map { Month(id: $0, photos: $1.sorted { $0.date > $1.date }) }.sorted { $0.id > $1.id }
+    /// By year, because a family's old photos are few and far between.
+    private var years: [Year] {
+        let groups = Dictionary(grouping: session.photos) { Calendar.current.component(.year, from: $0.date) }
+        return groups.map { Year(id: $0, photos: $1.sorted { $0.date > $1.date }) }.sorted { $0.id > $1.id }
     }
 
     var body: some View {
@@ -26,14 +24,14 @@ struct PhotosView: View {
                 if let problem = session.problem { ProblemBanner(problem: problem) }
                 ForEach(session.uploads) { UploadRow(upload: $0) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 2)], spacing: 2, pinnedViews: .sectionHeaders) {
-                    ForEach(months) { month in
+                    ForEach(years) { year in
                         Section {
-                            ForEach(month.photos) { photo in
+                            ForEach(year.photos) { photo in
                                 NavigationLink(value: photo.id) { PhotoTile(photo: photo) }
                                     .buttonStyle(.plain)
                             }
                         } header: {
-                            Text(month.id, format: .dateTime.month(.wide).year())
+                            Text(String(year.id))
                                 .font(.system(.headline, design: .serif))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal)
