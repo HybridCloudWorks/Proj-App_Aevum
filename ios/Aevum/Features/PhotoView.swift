@@ -92,7 +92,7 @@ struct PhotoView: View {
     /// The untouched original, under a readable name, for sharing or saving.
     private func exportOriginal(_ photo: Photo) async -> URL? {
         guard let path = photo.originalPath, let data = try? await images.data(at: path) else { return nil }
-        let folder = URL.temporaryDirectory.appending(path: photo.id, directoryHint: .isDirectory)
+        let folder = ImageStore.exports.appending(path: photo.id, directoryHint: .isDirectory)
         let safeName = photo.caption.components(separatedBy: CharacterSet(charactersIn: "/\\:")).joined(separator: " ")
         let file = folder
             .appending(path: safeName.isEmpty ? "Photo" : String(safeName.prefix(80)))

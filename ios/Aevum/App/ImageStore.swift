@@ -43,8 +43,12 @@ final class ImageStore {
         pictures.removeAllObjects()
         downloads.values.forEach { $0.cancel() }
         downloads = [:]
+        try? FileManager.default.removeItem(at: Self.exports)
         Task { await files.removeAll() }
     }
+
+    /// Copies made for the share sheet. They go when the person signs out.
+    static let exports = URL.temporaryDirectory.appending(path: "exports", directoryHint: .isDirectory)
 
     private nonisolated static func decode(_ data: Data, maximumPixels: Int) async -> UIImage? {
         await Task.detached(priority: .userInitiated) {
