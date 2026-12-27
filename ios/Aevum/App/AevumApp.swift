@@ -11,6 +11,8 @@ struct AevumApp: App {
                 .environment(model.images)
                 .task { await model.run() }
         }
+        // Where windows have a size of their own: Vision Pro, and iPad windows.
+        .defaultSize(width: 1100, height: 820)
     }
 
     private static func makeBackend() -> any ArchiveBackend {

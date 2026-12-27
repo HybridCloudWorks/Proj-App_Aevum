@@ -62,9 +62,9 @@ struct PersonEditor: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { if await runner.run(save) { dismiss() } } }
+                    Button("Save", systemImage: "checkmark") { Task { if await runner.run(save) { dismiss() } } }
                         .disabled(trimmedName.isEmpty || problem != nil)
                 }
             }

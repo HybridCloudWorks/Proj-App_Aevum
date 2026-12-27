@@ -6,6 +6,8 @@ struct PhotosView: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var unreadable = 0
     @State private var route = Self.firstRoute
+    @State private var columns = 3
+    @Environment(\.horizontalSizeClass) private var width
 
     private struct Year: Identifiable {
         let id: Int
@@ -23,7 +25,11 @@ struct PhotosView: View {
             ScrollView {
                 if let problem = session.problem { ProblemBanner(problem: problem) }
                 ForEach(session.uploads) { UploadRow(upload: $0) }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 2)], spacing: 2, pinnedViews: .sectionHeaders) {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns),
+                    spacing: 2,
+                    pinnedViews: .sectionHeaders
+                ) {
                     ForEach(years) { year in
                         Section {
                             ForEach(year.photos) { photo in
@@ -36,11 +42,14 @@ struct PhotosView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal)
                                 .padding(.vertical, 8)
-                                .background(.background)
+                                .background(.pinnedHeading)
                         }
                     }
                 }
             }
+            .onGeometryChange(for: Int.self) { proxy in
+                PhotoGrid.columns(width: proxy.size.width, isRegular: width == .regular)
+            } action: { columns = $0 }
             .overlay {
                 if session.hasLoadedPhotos, session.photos.isEmpty, session.uploads.isEmpty {
                     ContentUnavailableView(
@@ -107,15 +116,26 @@ struct PhotosView: View {
     }
 }
 
+enum PhotoGrid {
+    /// As many as fit at a comfortable size. Where there is room for a wide
+    /// layout the number is even, so the fold of an iPhone Duo falls between two
+    /// photos and never across one.
+    static func columns(width: CGFloat, isRegular: Bool) -> Int {
+        let fitting = max(3, Int(width / 125))
+        return isRegular && !fitting.isMultiple(of: 2) ? fitting - 1 : fitting
+    }
+}
+
 private struct PhotoTile: View {
     let photo: Photo
 
     var body: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
-            .overlay { StoredImage(path: photo.gridPath, maximumPixels: 400) }
+            .overlay { StoredImage(path: photo.gridPath, maximumPixels: 600) }
             .clipped()
             .contentShape(.rect)
+            .highlightsOnHover(cornerRadius: 0)
             .accessibilityLabel(photo.caption.isEmpty ? "Photo" : photo.caption)
             .accessibilityValue(Text(photo.date, format: .dateTime.day().month().year()))
             .accessibilityAddTraits(.isImage)

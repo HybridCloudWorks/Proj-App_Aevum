@@ -240,7 +240,8 @@ def process_upload(cloud_event):
             display.save(display_io, format="WEBP", quality=85, method=6)
 
             thumbnail = display.copy()
-            thumbnail.thumbnail((200, 200), Image.Resampling.LANCZOS)
+            # Sharp in a photo grid on a 3x phone, where a tile is about 500 pixels.
+            thumbnail.thumbnail((640, 640), Image.Resampling.LANCZOS)
             thumbnail_io = io.BytesIO()
             thumbnail.save(thumbnail_io, format="WEBP", quality=80, method=6)
 

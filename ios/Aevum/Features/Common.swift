@@ -40,6 +40,44 @@ extension View {
     }
 }
 
+extension Color {
+    /// Behind the tree. Vision Pro windows are glass, which should show through.
+    static var canvas: Color {
+        #if os(visionOS)
+        .clear
+        #else
+        Color(.systemGroupedBackground)
+        #endif
+    }
+}
+
+extension ShapeStyle where Self == AnyShapeStyle {
+    /// A card on the canvas.
+    static var card: AnyShapeStyle {
+        #if os(visionOS)
+        AnyShapeStyle(.thickMaterial)
+        #else
+        AnyShapeStyle(Color(.secondarySystemGroupedBackground))
+        #endif
+    }
+
+    /// Behind a heading that stays put while photos scroll under it.
+    static var pinnedHeading: AnyShapeStyle {
+        #if os(visionOS)
+        AnyShapeStyle(.regularMaterial)
+        #else
+        AnyShapeStyle(.background)
+        #endif
+    }
+}
+
+extension View {
+    /// Answers to a pointer on iPad and to a look on Vision Pro.
+    func highlightsOnHover(cornerRadius: CGFloat) -> some View {
+        contentShape(.hoverEffect, .rect(cornerRadius: cornerRadius)).hoverEffect()
+    }
+}
+
 /// A photo from the archive, loaded when it comes on screen.
 struct StoredImage: View {
     let path: String?

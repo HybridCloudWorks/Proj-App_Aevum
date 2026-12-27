@@ -7,6 +7,7 @@ struct PhotoView: View {
     @Environment(FamilySession.self) private var session
     @Environment(ImageStore.self) private var images
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var width
     @State private var runner = ActionRunner()
     @State private var isEditing = false
     @State private var isConfirmingDelete = false
@@ -26,47 +27,74 @@ struct PhotoView: View {
         .errorAlert(runner)
     }
 
-    private func content(_ photo: Photo) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                StoredImage(path: photo.screenPath, maximumPixels: 2000, contentMode: .fit)
-                    .frame(maxWidth: .infinity, minHeight: 240)
-                    .accessibilityLabel(photo.caption.isEmpty ? "Photo" : photo.caption)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    if !photo.caption.isEmpty {
-                        Text(photo.caption).font(.system(.title2, design: .serif, weight: .semibold))
-                    }
-                    Text(photo.takenAt.map { $0.formatted(date: .long, time: .omitted) } ?? "Date unknown")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    if !photo.story.isEmpty { Text(photo.story) }
-
-                    let people = photo.personIDs.compactMap { session.graph[$0] }
-                    if !people.isEmpty {
-                        Divider()
-                        Text("In this photo").font(.headline)
-                        ForEach(people) { person in
-                            NavigationLink {
-                                PersonView(personID: person.id)
-                            } label: {
-                                PersonRow(person: person)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(.horizontal)
+    /// The picture above its story on a phone. Where there is room they stand
+    /// side by side, and the system keeps both clear of an iPhone Duo's fold.
+    @ViewBuilder
+    private func arranged(_ photo: Photo) -> some View {
+        if width == .regular, #available(iOS 27.1, visionOS 27.1, *) {
+            ArrangementView {
+                picture(photo).frame(maxHeight: .infinity)
+            } secondary: {
+                ScrollView { details(photo).padding(.vertical) }
             }
-            .padding(.bottom, 32)
+            .arrangementViewStyle(.split)
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    picture(photo)
+                    details(photo)
+                }
+                .padding(.bottom, 32)
+            }
         }
+    }
+
+    private func picture(_ photo: Photo) -> some View {
+        StoredImage(path: photo.screenPath, maximumPixels: 2600, contentMode: .fit)
+            .frame(maxWidth: .infinity, minHeight: 240)
+            .accessibilityLabel(photo.caption.isEmpty ? "Photo" : photo.caption)
+    }
+
+    private func details(_ photo: Photo) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !photo.caption.isEmpty {
+                Text(photo.caption).font(.system(.title2, design: .serif, weight: .semibold))
+            }
+            Text(photo.takenAt.map { $0.formatted(date: .long, time: .omitted) } ?? "Date unknown")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if !photo.story.isEmpty { Text(photo.story) }
+
+            let people = photo.personIDs.compactMap { session.graph[$0] }
+            if !people.isEmpty {
+                Divider()
+                Text("In this photo").font(.headline)
+                ForEach(people) { person in
+                    NavigationLink {
+                        PersonView(personID: person.id)
+                    } label: {
+                        PersonRow(person: person)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(.rect)
+                            .highlightsOnHover(cornerRadius: 12)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+    }
+
+    private func content(_ photo: Photo) -> some View {
+        arranged(photo)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if let original {
                     ShareLink(item: original)
                 }
                 if session.canEdit {
-                    Button("Edit") { isEditing = true }
+                    Button("Edit", systemImage: "pencil") { isEditing = true }
                     Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
                 }
             }
@@ -163,9 +191,9 @@ private struct PhotoEditor: View {
             .navigationTitle("Edit photo")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button("Save", systemImage: "checkmark") {
                         Task {
                             if await runner.run({ try await session.backend.update(photo) }) { dismiss() }
                         }

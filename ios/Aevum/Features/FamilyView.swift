@@ -1,24 +1,43 @@
 import SwiftUI
 
-/// The family tree, as a drawing or as a list.
+/// The family tree. On a phone it is a drawing or a list, one at a time. With
+/// more room (iPad, an open iPhone Duo, Vision Pro) the list stands beside it.
 struct FamilyView: View {
-    enum Style: String, CaseIterable, Identifiable {
-        case tree = "Tree", list = "List"
-        var id: String { rawValue }
-    }
+    enum Style: String { case tree, list }
 
     @Environment(FamilySession.self) private var session
+    @Environment(\.horizontalSizeClass) private var width
     @AppStorage("familyStyle") private var style = Style.tree
     @State private var isAdding = false
     @State private var search = ""
+    // Kept here, so opening or closing a phone never loses the person's place.
     @State private var route = Self.firstRoute
 
+    private var isWide: Bool { width == .regular }
+
     var body: some View {
+        Group {
+            if isWide, !session.people.isEmpty {
+                NavigationSplitView {
+                    list
+                        .navigationTitle("People")
+                        .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 380)
+                } detail: {
+                    stack
+                }
+            } else {
+                stack
+            }
+        }
+        .sheet(isPresented: $isAdding) { PersonEditor(purpose: .new) }
+    }
+
+    private var stack: some View {
         NavigationStack(path: $route) {
             Group {
                 if session.people.isEmpty {
                     empty
-                } else if style == .tree {
+                } else if isWide || style == .tree {
                     TreeView()
                 } else {
                     list
@@ -28,12 +47,14 @@ struct FamilyView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Person.ID.self) { PersonView(personID: $0) }
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Picker("Show as", selection: $style) {
-                        ForEach(Style.allCases) { Text($0.rawValue).tag($0) }
+                if !isWide, !session.people.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        if style == .tree {
+                            Button("Show as a list", systemImage: "list.bullet") { style = .list }
+                        } else {
+                            Button("Show as a tree", systemImage: "point.3.connected.trianglepath.dotted") { style = .tree }
+                        }
                     }
-                    .pickerStyle(.segmented)
-                    .fixedSize()
                 }
                 if session.canEdit {
                     ToolbarItem(placement: .primaryAction) {
@@ -41,7 +62,6 @@ struct FamilyView: View {
                     }
                 }
             }
-            .sheet(isPresented: $isAdding) { PersonEditor(purpose: .new) }
         }
     }
 
@@ -77,8 +97,13 @@ struct FamilyView: View {
         let found = search.isEmpty
             ? session.people
             : session.people.filter { $0.name.localizedStandardContains(search) }
-        return List(found) { person in
-            NavigationLink(value: person.id) { PersonRow(person: person) }
+        // One tap opens the person, wherever the list is.
+        let chosen = Binding<Person.ID?>(
+            get: { isWide ? route.last : nil },
+            set: { id in if let id { route = [id] } }
+        )
+        return List(found, selection: chosen) { person in
+            PersonRow(person: person).tag(person.id)
         }
         .searchable(text: $search, prompt: "Name")
         .overlay { if found.isEmpty { ContentUnavailableView.search(text: search) } }
@@ -137,7 +162,7 @@ struct TreeView: View {
                     .onEnded { zoom = min(max(zoom * $0.magnification, 0.4), 1.6) }
             )
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.canvas)
         .overlay(alignment: .bottomTrailing) {
             VStack(spacing: 8) {
                 Button("Zoom in", systemImage: "plus.magnifyingglass") { withAnimation { zoom = min(zoom * 1.25, 1.6) } }
@@ -201,8 +226,9 @@ private struct TreeCard: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+        .background(.card, in: .rect(cornerRadius: 16))
         .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.quaternary) }
+        .highlightsOnHover(cornerRadius: 16)
         .accessibilityElement(children: .combine)
     }
 }

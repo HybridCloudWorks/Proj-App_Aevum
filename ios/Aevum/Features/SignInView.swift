@@ -71,9 +71,17 @@ struct AppleSignInButton: View {
                 if (error as? ASAuthorizationError)?.code != .canceled { onFailure() }
             }
         }
-        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+        .signInWithAppleButtonStyle(prefersWhite ? .white : .black)
         .frame(height: 50)
         .id(colorScheme)
+    }
+
+    private var prefersWhite: Bool {
+        #if os(visionOS)
+        true
+        #else
+        colorScheme == .dark
+        #endif
     }
 
     private static func makeNonce() -> String {

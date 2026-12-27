@@ -1,31 +1,28 @@
 #!/usr/bin/env bash
-# Boots the newest ordinary simulator of one kind and waits until it is ready.
-# Folding iPhones have two displays, so an ordinary one is preferred.
+# Boots the newest simulator whose name matches and waits until it is ready.
 # Tests must not start on a simulator that is still booting.
 #
-# Usage: boot-simulator.sh <iPhone|iPad>
+# Usage: boot-simulator.sh <regular expression for the whole name>
+#   e.g. boot-simulator.sh "iPhone Duo"
 # Writes SIMULATOR_UDID to $GITHUB_ENV when that is set.
 set -euo pipefail
 
-kind="${1:?usage: boot-simulator.sh <iPhone|iPad>}"
-udid="$(xcrun simctl list devices available -j | KIND="$kind" python3 -c '
+pattern="${1:?usage: boot-simulator.sh <regular expression for the name>}"
+udid="$(xcrun simctl list devices available -j | PATTERN="$pattern" python3 -c '
 import json, os, re, sys
-kind = os.environ["KIND"]
+pattern = re.compile(os.environ["PATTERN"])
 found = []
 for runtime, devices in json.load(sys.stdin)["devices"].items():
-    match = re.search(r"iOS-(\d+)-(\d+)", runtime)
+    match = re.search(r"-(\d+)-(\d+)$", runtime)
     if not match:
         continue
     version = tuple(int(part) for part in match.groups())
-    for device in devices:
-        name = device["name"]
-        if name.startswith(kind):
-            ordinary = re.fullmatch(r"iPhone \d+( Pro)?|iPad Pro .*", name) is not None
-            found.append((ordinary, version, name, device["udid"]))
-print(max(found)[3] if found else "")
+    found += [(version, device["name"], device["udid"]) for device in devices if pattern.fullmatch(device["name"])]
+print(max(found)[2] if found else "")
 ')"
 if [ -z "$udid" ]; then
-  echo "No available $kind simulator was found." >&2
+  echo "No available simulator matches \"$pattern\". There are:" >&2
+  xcrun simctl list devices available >&2
   exit 1
 fi
 xcrun simctl bootstatus "$udid" -b

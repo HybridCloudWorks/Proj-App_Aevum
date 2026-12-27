@@ -127,7 +127,7 @@ struct SharingView: View {
             }
             Spacer()
             if session.isOwner, !isMe {
-                Menu("Options for \(member.name)", systemImage: "ellipsis.circle") {
+                Menu("Options for \(member.name)", systemImage: "gearshape") {
                     Button("Make owner", systemImage: "key") { handingOver = member }
                     Button("Remove", systemImage: "person.badge.minus", role: .destructive) { removing = member }
                 }
@@ -213,7 +213,7 @@ private struct InviteView: View {
             }
             .navigationTitle("Invite")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } } }
             .disabled(runner.isRunning)
         }
         .errorAlert(runner)

@@ -50,7 +50,7 @@ struct DeleteAccountView: View {
             }
             .navigationTitle("Delete my account")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } } }
             .disabled(runner.isRunning)
             .overlay { if runner.isRunning { ProgressView("Deleting") } }
             .interactiveDismissDisabled(runner.isRunning)

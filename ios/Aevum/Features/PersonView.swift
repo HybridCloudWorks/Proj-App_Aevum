@@ -94,7 +94,7 @@ struct PersonView: View {
         }
         .toolbar {
             if session.canEdit {
-                Button("Edit") { editor = .existing(person.id) }
+                Button("Edit", systemImage: "pencil") { editor = .existing(person.id) }
             }
         }
         .sheet(item: $editor) { PersonEditor(purpose: $0) }
@@ -184,7 +184,7 @@ private struct LinkPicker: View {
             }
             .navigationTitle("\(relation.title) of \(person.name)")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } } }
             .disabled(runner.isRunning)
         }
         .errorAlert(runner)

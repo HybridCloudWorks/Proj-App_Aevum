@@ -76,6 +76,20 @@ final class InvitationCodeTests: XCTestCase {
     }
 }
 
+final class PhotoGridTests: XCTestCase {
+    func testColumnsFitTheScreen() {
+        XCTAssertEqual(PhotoGrid.columns(width: 320, isRegular: false), 3)
+        XCTAssertEqual(PhotoGrid.columns(width: 402, isRegular: false), 3)
+    }
+
+    func testAWideGridHasAnEvenNumberOfColumns() {
+        // An open iPhone Duo folds down its middle, which must not cross a photo.
+        for width in stride(from: 600.0, through: 1400, by: 25) {
+            XCTAssertTrue(PhotoGrid.columns(width: width, isRegular: true).isMultiple(of: 2), "\(width)")
+        }
+    }
+}
+
 final class PersonTests: XCTestCase {
     func testLifeSpanAndInitials() {
         var person = Person(name: "Ana María de la Cruz")

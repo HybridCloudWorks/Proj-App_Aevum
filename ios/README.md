@@ -1,6 +1,6 @@
-# Aevum for iPhone and iPad
+# Aevum for iPhone, iPad and Apple Vision Pro
 
-A SwiftUI app for iOS 27 and later. One family's photos, people and stories, shared only with the
+One SwiftUI app for iOS, iPadOS and visionOS 27 and later. One family's photos, people and stories, shared only with the
 relatives its owner invites. The server is the Firebase project described in
 [docs/data-contract.md](../docs/data-contract.md).
 
@@ -17,6 +17,26 @@ relatives its owner invites. The server is the Firebase project described in
 
 Not here yet: payment and storage limits, exporting a whole archive, videos, uploads that continue in
 the background, and AI descriptions.
+
+## Devices
+
+One target, native on each platform. Screens go by the room they have and never by the model.
+
+| Device | What is different |
+| :-- | :-- |
+| iPhone | The tree or the list, one at a time |
+| iPhone Duo | Closed it behaves like an iPhone. Open, the list stands beside the tree and a photo beside its story, on either side of the fold |
+| iPad, any size or window | Like an open iPhone Duo |
+| Apple Vision Pro | The same side-by-side layouts on glass, with highlights where the person looks |
+
+Every iPhone and iPad that runs version 27 is supported. That starts at iPhone 11, iPad (9th generation),
+iPad mini (6th generation), iPad Air (4th generation), 11-inch iPad Pro (2nd generation) and 12.9-inch
+iPad Pro (4th generation).
+
+**Vision Pro and Firestore.** Google ships its Firestore library for visionOS as source code only. To
+build for Vision Pro, quit Xcode and open the project with
+`open --env FIREBASE_SOURCE_FIRESTORE=1 Aevum.xcodeproj`. The first build is slow. Google calls visionOS
+support community-maintained.
 
 ## Build it
 
@@ -50,9 +70,13 @@ reporting or advertising code.
 
 [`ios.yml`](../.github/workflows/ios.yml) runs on every change to this folder or to the security rules:
 
-- unit tests on an iPhone and an iPad simulator, and screenshots of each screen
-- `EmulatorJourneyTests`: the real Firebase code against the real security rules in Google's emulators,
-  with two people sharing one archive
+- unit tests and screenshots of each screen on an iPhone, an iPhone Duo, two sizes of iPad and an Apple
+  Vision Pro simulator
+- `EmulatorJourneyTests`, on iPhone and Vision Pro: the real Firebase code against the real security rules
+  in Google's emulators, with two people sharing one archive
+
+The simulator can't be folded from a script in Xcode 27.2, so look at a half-folded iPhone Duo by hand in
+Xcode's Device Hub.
 
 ## Before a real phone can use it
 
