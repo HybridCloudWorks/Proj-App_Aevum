@@ -15,10 +15,14 @@ Aevum is organized as a unified monorepo containing both the web and native mobi
 
 | Path              | Platform  | Tech Stack                       | Status                                          |
 | :---------------- | :-------- | :------------------------------- | :---------------------------------------------- |
+| `ios`             | iPhone    | SwiftUI, iOS 27, Firebase        | First version, not released                     |
 | `apps/web`        | Web       | React 18, Vite, Tailwind         | Private Beta features on, prototypes hidden     |
 | `apps/mobile`     | Native    | Flutter 3.47.9 (pinned)          | Private Beta features on, prototypes hidden     |
-| `infrastructure/` | Cloud     | Terraform, two Python functions  | Checked in CI, applied by hand                  |
+| `infrastructure/` | Cloud     | Terraform, three Python functions| Checked in CI, applied by hand                  |
 | `docs/`           | Shared    | Data contract, release, security | See the links below                             |
+
+The iPhone app in [`ios/`](ios/README.md) is where new work goes. The web and Flutter apps stay until it
+replaces them.
 
 Aevum is not released. What works today, what is a prototype and what is only planned is listed in the
 [feature registry](docs/release/feature-registry.md). What is still missing before a beta is in the

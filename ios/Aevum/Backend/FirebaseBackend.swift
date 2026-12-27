@@ -1,0 +1,653 @@
+import FirebaseAppCheck
+import FirebaseAuth
+import FirebaseCore
+import FirebaseFirestore
+import FirebaseStorage
+import Foundation
+
+/// The archive on Google's Firebase. Field names, paths and the order of writes
+/// follow docs/data-contract.md, and firestore.rules and storage.rules decide
+/// what is allowed. Nothing here is a security boundary.
+@MainActor
+final class FirebaseBackend: ArchiveBackend {
+    struct Emulator {
+        var host = "127.0.0.1"
+        var authPort = 9099
+        var firestorePort = 8080
+        var storagePort = 9199
+    }
+
+    private let emulator: Emulator?
+    private var auth: Auth { Auth.auth() }
+    private var store: Firestore { Firestore.firestore() }
+    private var storage: Storage { Storage.storage() }
+
+    /// Longest wait for the server to confirm a write.
+    private let patience: TimeInterval = 15
+
+    init(emulator: Emulator? = nil) {
+        self.emulator = emulator
+        if let emulator {
+            // A project ID that starts with "demo-" can never reach a real project.
+            let options = FirebaseOptions(googleAppID: "1:1234567890:ios:abcdef1234567890", gcmSenderID: "1234567890")
+            options.apiKey = "A" + String(repeating: "a", count: 38)
+            options.projectID = "demo-aevum"
+            options.storageBucket = "demo-aevum.appspot.com"
+            FirebaseApp.configure(options: options)
+            auth.useEmulator(withHost: emulator.host, port: emulator.authPort)
+            storage.useEmulator(withHost: emulator.host, port: emulator.storagePort)
+        } else {
+            #if DEBUG
+            AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
+            #else
+            AppCheck.setAppCheckProviderFactory(AppAttestProviderFactory())
+            #endif
+            FirebaseApp.configure()
+        }
+        // The defaults keep somebody without a connection waiting for minutes.
+        storage.maxOperationRetryTime = 20
+        storage.maxDownloadRetryTime = 60
+        storage.maxUploadRetryTime = 120
+        configureStore()
+    }
+
+    private func configureStore() {
+        guard let emulator else { return }
+        let settings = FirestoreSettings()
+        settings.host = "\(emulator.host):\(emulator.firestorePort)"
+        settings.isSSLEnabled = false
+        settings.cacheSettings = MemoryCacheSettings()
+        store.settings = settings
+    }
+
+    // MARK: - Account
+
+    func accounts() -> AsyncStream<Account?> {
+        AsyncStream { continuation in
+            let auth = self.auth
+            let handle = auth.addStateDidChangeListener { _, user in
+                continuation.yield(user.map { Account(id: $0.uid, displayName: $0.displayName ?? "") })
+            }
+            continuation.onTermination = { _ in auth.removeStateDidChangeListener(handle) }
+        }
+    }
+
+    func signIn(with credential: AppleCredential) async throws {
+        try await translatingErrors {
+            _ = try await auth.signIn(with: firebaseCredential(credential))
+        }
+    }
+
+    func signOut() async throws {
+        try translatingErrorsNow { try auth.signOut() }
+        await forgetLocalCopies()
+    }
+
+    func deleteAccount(confirmedBy credential: AppleCredential, includingSharedArchives: Bool) async throws {
+        guard let user = auth.currentUser else { throw AevumError.notAllowed }
+        try await translatingErrors {
+            _ = try await user.reauthenticate(with: firebaseCredential(credential))
+
+            let snapshot = try await store.collection("families")
+                .whereField("collaboratorIds", arrayContains: user.uid)
+                .getDocuments(source: .server)
+            let families = snapshot.documents.compactMap(Self.family)
+            let owned = families.filter { $0.ownerID == user.uid }
+            if !includingSharedArchives, owned.contains(where: { $0.memberIDs.count > 1 }) {
+                throw AevumError.ownsSharedArchive
+            }
+
+            for family in owned { try await deleteArchive(family) }
+            for family in families where family.ownerID != user.uid {
+                try await leave(family, as: Account(id: user.uid, displayName: ""))
+            }
+            try await store.collection("users").document(user.uid).delete()
+
+            // Apple asks apps to revoke their token. A failure here must not
+            // keep somebody's account alive, so it does not stop the deletion.
+            if let code = credential.authorizationCode {
+                try? await auth.revokeToken(withAuthorizationCode: code)
+            }
+            try await user.delete()
+        }
+        await forgetLocalCopies()
+    }
+
+    private func firebaseCredential(_ credential: AppleCredential) -> AuthCredential {
+        OAuthProvider.appleCredential(
+            withIDToken: credential.identityToken,
+            rawNonce: credential.rawNonce,
+            fullName: credential.fullName
+        )
+    }
+
+    /// The next person to use this phone must not find this family's data on it.
+    private func forgetLocalCopies() async {
+        let previous = store
+        try? await previous.terminate()
+        try? await previous.clearPersistence()
+        configureStore()
+    }
+
+    // MARK: - Family
+
+    private func document(_ family: Family) -> DocumentReference {
+        store.collection("families").document(family.id)
+    }
+
+    private func collaborator(_ id: String, in family: Family) -> DocumentReference {
+        document(family).collection("collaborators").document(id)
+    }
+
+    func families(for account: Account) -> AsyncThrowingStream<[Family], Error> {
+        listen(
+            store.collection("families")
+                .whereField("collaboratorIds", arrayContains: account.id)
+                .order(by: "updatedAt", descending: true),
+            Self.family
+        )
+    }
+
+    func createFamily(named name: String, by account: Account) async throws {
+        let batch = store.batch()
+        batch.setData([
+            "name": name,
+            "ownerId": account.id,
+            "ownerName": account.displayName,
+            "createdBy": account.id,
+            "collaboratorIds": [account.id],
+            "createdAt": FieldValue.serverTimestamp(),
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], forDocument: store.collection("families").document())
+        try await commit(batch, waitForServer: true)
+    }
+
+    func renameFamily(_ family: Family, to name: String) async throws {
+        let batch = store.batch()
+        batch.updateData(["name": name, "updatedAt": FieldValue.serverTimestamp()], forDocument: document(family))
+        try await commit(batch, waitForServer: false)
+    }
+
+    func members(of family: Family) -> AsyncThrowingStream<[Member], Error> {
+        listen(document(family).collection("collaborators")) { snapshot in
+            let data = snapshot.data()
+            guard
+                data["status"] as? String == "active",
+                let role = (data["role"] as? String).flatMap(Role.init(rawValue:)), role != .owner
+            else { return nil }
+            return Member(id: snapshot.documentID, name: data["displayName"] as? String ?? "", role: role)
+        }
+    }
+
+    func remove(_ member: Member, from family: Family) async throws {
+        let batch = store.batch()
+        batch.updateData([
+            "collaboratorIds": FieldValue.arrayRemove([member.id]),
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], forDocument: document(family))
+        batch.deleteDocument(collaborator(member.id, in: family))
+        try await commit(batch, waitForServer: true)
+    }
+
+    func handOver(_ family: Family, to member: Member, by account: Account) async throws {
+        let batch = store.batch()
+        batch.updateData([
+            "ownerId": member.id,
+            "ownerName": member.name,
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], forDocument: document(family))
+        batch.deleteDocument(collaborator(member.id, in: family))
+        batch.setData([
+            "userId": account.id,
+            "displayName": account.displayName,
+            "role": Role.editor.rawValue,
+            "status": "active",
+            "invitedBy": account.id,
+            "createdAt": FieldValue.serverTimestamp(),
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], forDocument: collaborator(account.id, in: family))
+        try await commit(batch, waitForServer: true)
+    }
+
+    func leave(_ family: Family, as account: Account) async throws {
+        let batch = store.batch()
+        batch.updateData([
+            "collaboratorIds": FieldValue.arrayRemove([account.id]),
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], forDocument: document(family))
+        batch.deleteDocument(collaborator(account.id, in: family))
+        try await commit(batch, waitForServer: true)
+    }
+
+    /// Content first and the family last, because every permission hangs on it.
+    /// If this stops halfway the owner can run it again.
+    private func deleteArchive(_ family: Family) async throws {
+        let photos = try await store.collection("media_items")
+            .whereField("familyId", isEqualTo: family.id)
+            .getDocuments(source: .server)
+        for photo in photos.documents.compactMap(Self.photo) { try await delete(photo) }
+
+        var references: [DocumentReference] = []
+        for collection in ["family_members", "albums", "family_invitations"] {
+            references += try await store.collection(collection)
+                .whereField("familyId", isEqualTo: family.id)
+                .getDocuments(source: .server)
+                .documents.map(\.reference)
+        }
+        for start in stride(from: 0, to: references.count, by: 400) {
+            let batch = store.batch()
+            references[start..<min(start + 400, references.count)].forEach { batch.deleteDocument($0) }
+            try await commit(batch, waitForServer: true)
+        }
+
+        let collaborators = try await document(family).collection("collaborators").getDocuments(source: .server)
+        let batch = store.batch()
+        batch.updateData([
+            "collaboratorIds": [family.ownerID],
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], forDocument: document(family))
+        collaborators.documents.forEach { batch.deleteDocument($0.reference) }
+        try await commit(batch, waitForServer: true)
+        try await document(family).delete()
+    }
+
+    // MARK: - Invitations
+
+    private var invitationCollection: CollectionReference { store.collection("family_invitations") }
+
+    func invitations(to family: Family) -> AsyncThrowingStream<[Invitation], Error> {
+        listen(invitationCollection.whereField("familyId", isEqualTo: family.id)) { snapshot in
+            snapshot.data()["status"] as? String == "pending" ? Self.invitation(snapshot) : nil
+        }
+    }
+
+    func createInvitation(to family: Family, role: Role, by account: Account) async throws -> Invitation {
+        let invitation = Invitation(
+            code: .random(),
+            familyID: family.id,
+            familyName: family.name,
+            role: role,
+            createdBy: account.id,
+            expiresAt: Date(timeIntervalSinceNow: 7 * 24 * 60 * 60)
+        )
+        let batch = store.batch()
+        batch.setData([
+            "familyId": invitation.familyID,
+            "familyName": invitation.familyName,
+            "role": role.rawValue,
+            "status": "pending",
+            "createdBy": invitation.createdBy,
+            "createdAt": FieldValue.serverTimestamp(),
+            "expiresAt": Timestamp(date: invitation.expiresAt),
+        ], forDocument: invitationCollection.document(invitation.code.rawValue))
+        try await commit(batch, waitForServer: true)
+        return invitation
+    }
+
+    func withdraw(_ invitation: Invitation) async throws {
+        let batch = store.batch()
+        batch.deleteDocument(invitationCollection.document(invitation.code.rawValue))
+        try await commit(batch, waitForServer: true)
+    }
+
+    func invitation(for code: InvitationCode) async throws -> Invitation {
+        do {
+            let snapshot = try await invitationCollection.document(code.rawValue).getDocument(source: .server)
+            guard let invitation = Self.invitation(snapshot) else { throw AevumError.invitationNotValid }
+            return invitation
+        } catch {
+            // The rules hide unknown, used and expired codes behind one answer.
+            let translated = Self.translate(error)
+            throw translated == .notAllowed ? AevumError.invitationNotValid : translated
+        }
+    }
+
+    func accept(_ invitation: Invitation, as account: Account) async throws {
+        let family = store.collection("families").document(invitation.familyID)
+        let batch = store.batch()
+        batch.updateData([
+            "status": "accepted",
+            "acceptedBy": account.id,
+            "acceptedAt": FieldValue.serverTimestamp(),
+        ], forDocument: invitationCollection.document(invitation.code.rawValue))
+        batch.updateData([
+            "collaboratorIds": FieldValue.arrayUnion([account.id]),
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], forDocument: family)
+        batch.setData([
+            "userId": account.id,
+            "displayName": String(account.displayName.prefix(100)),
+            "role": invitation.role.rawValue,
+            "status": "active",
+            "invitedBy": invitation.createdBy,
+            "invitationId": invitation.code.rawValue,
+            "createdAt": FieldValue.serverTimestamp(),
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], forDocument: family.collection("collaborators").document(account.id))
+        do {
+            try await commit(batch, waitForServer: true)
+        } catch AevumError.notAllowed {
+            throw AevumError.invitationNotValid
+        }
+    }
+
+    // MARK: - The tree
+
+    func people(in family: Family) -> AsyncThrowingStream<[Person], Error> {
+        listen(store.collection("family_members").whereField("familyId", isEqualTo: family.id), Self.person)
+    }
+
+    func save(_ people: [Person], new: Set<String>, in family: Family, by account: Account) async throws {
+        let batch = store.batch()
+        for person in people {
+            var fields = Self.fields(of: person)
+            let reference = store.collection("family_members").document(person.id)
+            if new.contains(person.id) {
+                fields["familyId"] = family.id
+                fields["createdBy"] = account.id
+                fields["createdAt"] = FieldValue.serverTimestamp()
+                batch.setData(fields, forDocument: reference)
+            } else {
+                batch.updateData(fields, forDocument: reference)
+            }
+        }
+        try await commit(batch, waitForServer: false)
+    }
+
+    func delete(_ person: Person, saving changed: [Person], untagging photos: [Photo], in family: Family) async throws {
+        let batch = store.batch()
+        for other in changed {
+            batch.updateData(Self.fields(of: other), forDocument: store.collection("family_members").document(other.id))
+        }
+        // A batch holds 500 writes. A tag left on an older photo is harmless:
+        // people who no longer exist are skipped wherever photos are shown.
+        for photo in photos.prefix(400) {
+            batch.updateData([
+                "memberIds": FieldValue.arrayRemove([person.id]),
+                "updatedAt": FieldValue.serverTimestamp(),
+            ], forDocument: store.collection("media_items").document(photo.id))
+        }
+        batch.deleteDocument(store.collection("family_members").document(person.id))
+        try await commit(batch, waitForServer: false)
+    }
+
+    // MARK: - Photos
+
+    func photos(in family: Family) -> AsyncThrowingStream<[Photo], Error> {
+        listen(
+            store.collection("media_items")
+                .whereField("familyId", isEqualTo: family.id)
+                .order(by: "createdAt", descending: true),
+            Self.photo
+        )
+    }
+
+    /// Reserve the record, upload the file, then mark it uploaded.
+    func add(_ image: PreparedImage, of personIDs: [String], to family: Family, by account: Account) async throws {
+        let record = store.collection("media_items").document()
+        let path = "families/\(family.id)/media/\(record.documentID)/original/photo.\(image.fileExtension)"
+
+        var reservation: [String: Any] = [
+            "familyId": family.id,
+            "createdBy": account.id,
+            "uploadedBy": account.id,
+            "title": "",
+            "description": "",
+            "tags": [String](),
+            "memberIds": personIDs,
+            "status": Photo.Status.uploading.rawValue,
+            "aiStatus": "waiting",
+            "storage": [String: Any](),
+            "createdAt": FieldValue.serverTimestamp(),
+            "updatedAt": FieldValue.serverTimestamp(),
+        ]
+        if let takenAt = image.takenAt { reservation["date"] = Timestamp(date: takenAt) }
+        let reserve = store.batch()
+        reserve.setData(reservation, forDocument: record)
+        try await commit(reserve, waitForServer: true)
+
+        do {
+            let metadata = StorageMetadata()
+            metadata.contentType = image.contentType
+            _ = try await storage.reference(withPath: path).putDataAsync(image.data, metadata: metadata)
+
+            let finish = store.batch()
+            finish.updateData([
+                "status": Photo.Status.uploaded.rawValue,
+                "storage": ["originalPath": path],
+                "imageMetadata": ["width": image.width, "height": image.height],
+                "uploadCompletedAt": FieldValue.serverTimestamp(),
+                "updatedAt": FieldValue.serverTimestamp(),
+            ], forDocument: record)
+            try await commit(finish, waitForServer: true)
+        } catch {
+            // Leave nothing half finished behind. The person can try again.
+            try? await storage.reference(withPath: path).delete()
+            let undo = store.batch()
+            undo.deleteDocument(record)
+            try? await commit(undo, waitForServer: false)
+            throw Self.translate(error)
+        }
+    }
+
+    func update(_ photo: Photo) async throws {
+        let batch = store.batch()
+        batch.updateData([
+            "title": photo.caption,
+            "description": photo.story,
+            "memberIds": photo.personIDs,
+            "date": Self.orNull(photo.takenAt.map { Timestamp(date: $0) }),
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], forDocument: store.collection("media_items").document(photo.id))
+        try await commit(batch, waitForServer: false)
+    }
+
+    /// The original goes first. Its deletion is what tells the server to remove
+    /// the smaller copies and the archived ones.
+    func delete(_ photo: Photo) async throws {
+        try await translatingErrors {
+            if let path = photo.originalPath {
+                do {
+                    try await storage.reference(withPath: path).delete()
+                } catch let error as NSError where Self.isMissingObject(error) {
+                    // Already gone from an earlier attempt.
+                }
+            }
+            let batch = store.batch()
+            batch.deleteDocument(store.collection("media_items").document(photo.id))
+            try await commit(batch, waitForServer: true)
+        }
+    }
+
+    func imageData(at path: String) async throws -> Data {
+        try await translatingErrors {
+            try await storage.reference(withPath: path).data(maxSize: Int64(PreparedImage.maximumBytes))
+        }
+    }
+
+    // MARK: - Reading documents
+
+    private nonisolated static func family(_ snapshot: QueryDocumentSnapshot) -> Family? {
+        let data = snapshot.data()
+        // No createdAt means the server has not confirmed the family yet. Until
+        // it has, nothing inside the family can be read.
+        guard
+            data["createdAt"] is Timestamp,
+            let name = data["name"] as? String,
+            let ownerID = data["ownerId"] as? String
+        else { return nil }
+        return Family(
+            id: snapshot.documentID,
+            name: name,
+            ownerID: ownerID,
+            ownerName: data["ownerName"] as? String ?? "",
+            memberIDs: data["collaboratorIds"] as? [String] ?? []
+        )
+    }
+
+    private nonisolated static func invitation(_ snapshot: DocumentSnapshot) -> Invitation? {
+        guard
+            let data = snapshot.data(),
+            let code = InvitationCode(rawValue: snapshot.documentID),
+            let familyID = data["familyId"] as? String,
+            let familyName = data["familyName"] as? String,
+            let role = (data["role"] as? String).flatMap(Role.init(rawValue:)),
+            let createdBy = data["createdBy"] as? String,
+            let expiresAt = data["expiresAt"] as? Timestamp
+        else { return nil }
+        return Invitation(
+            code: code,
+            familyID: familyID,
+            familyName: familyName,
+            role: role,
+            createdBy: createdBy,
+            expiresAt: expiresAt.dateValue()
+        )
+    }
+
+    private nonisolated static func person(_ snapshot: QueryDocumentSnapshot) -> Person? {
+        let data = snapshot.data()
+        guard let name = data["name"] as? String else { return nil }
+        var person = Person(id: snapshot.documentID, name: name)
+        person.birth = (data["birthDate"] as? String).flatMap { PartialDate($0) }
+        person.death = (data["deathDate"] as? String).flatMap { PartialDate($0) }
+        person.isDeceased = data["isDeceased"] as? Bool ?? false
+        person.biography = data["biography"] as? String ?? ""
+        person.parentIDs = data["parentIds"] as? [String] ?? []
+        person.spouseIDs = data["spouseIds"] as? [String] ?? []
+        person.photoID = data["photoMediaId"] as? String
+        return person
+    }
+
+    private nonisolated static func fields(of person: Person) -> [String: Any] {
+        [
+            "name": person.name,
+            "birthDate": orNull(person.birth?.storageText),
+            "deathDate": orNull(person.death?.storageText),
+            "isDeceased": person.hasDied,
+            "biography": person.biography,
+            "parentIds": person.parentIDs,
+            "spouseIds": person.spouseIDs,
+            "photoMediaId": orNull(person.photoID),
+            "updatedAt": FieldValue.serverTimestamp(),
+        ]
+    }
+
+    private nonisolated static func orNull(_ value: Any?) -> Any { value ?? NSNull() }
+
+    private nonisolated static func photo(_ snapshot: QueryDocumentSnapshot) -> Photo? {
+        let data = snapshot.data()
+        guard
+            let status = (data["status"] as? String).flatMap(Photo.Status.init(rawValue:)),
+            let addedBy = data["uploadedBy"] as? String
+        else { return nil }
+        let storage = data["storage"] as? [String: Any] ?? [:]
+        return Photo(
+            id: snapshot.documentID,
+            caption: data["title"] as? String ?? "",
+            story: data["description"] as? String ?? "",
+            personIDs: data["memberIds"] as? [String] ?? [],
+            takenAt: (data["date"] as? Timestamp)?.dateValue(),
+            addedAt: (data["createdAt"] as? Timestamp)?.dateValue() ?? Date(),
+            addedBy: addedBy,
+            status: status,
+            originalPath: storage["originalPath"] as? String,
+            displayPath: storage["displayPath"] as? String,
+            thumbnailPath: storage["thumbnailPath"] as? String
+        )
+    }
+
+    // MARK: - Plumbing
+
+    private func listen<Element>(
+        _ query: Query,
+        _ read: @escaping (QueryDocumentSnapshot) -> Element?
+    ) -> AsyncThrowingStream<[Element], Error> {
+        AsyncThrowingStream { continuation in
+            let listener = query.addSnapshotListener { snapshot, error in
+                if let error {
+                    continuation.finish(throwing: Self.translate(error))
+                } else if let snapshot {
+                    continuation.yield(snapshot.documents.compactMap(read))
+                }
+            }
+            continuation.onTermination = { _ in listener.remove() }
+        }
+    }
+
+    /// Firestore keeps a write and sends it later when the phone is offline, and
+    /// only then calls back. So never wait for it without a limit. When the
+    /// screen already shows the change, running out of time is not a failure.
+    private func commit(_ batch: WriteBatch, waitForServer: Bool) async throws {
+        let patience = waitForServer ? self.patience : 3
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let once = Once(continuation)
+            batch.commit { error in
+                if let error {
+                    once.resume(with: .failure(Self.translate(error)))
+                } else {
+                    once.resume(with: .success(()))
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + patience) {
+                once.resume(with: waitForServer ? .failure(AevumError.offline) : .success(()))
+            }
+        }
+    }
+
+    private func translatingErrors<Value>(_ work: () async throws -> Value) async throws -> Value {
+        do { return try await work() } catch { throw Self.translate(error) }
+    }
+
+    private func translatingErrorsNow<Value>(_ work: () throws -> Value) throws -> Value {
+        do { return try work() } catch { throw Self.translate(error) }
+    }
+
+    private nonisolated static func isMissingObject(_ error: NSError) -> Bool {
+        error.domain == StorageErrorDomain && error.code == StorageErrorCode.objectNotFound.rawValue
+    }
+
+    private nonisolated static func translate(_ error: Error) -> AevumError {
+        if let error = error as? AevumError { return error }
+        let error = error as NSError
+        switch error.domain {
+        case FirestoreErrorDomain:
+            switch FirestoreErrorCode.Code(rawValue: error.code) {
+            case .permissionDenied, .unauthenticated: return .notAllowed
+            case .unavailable, .deadlineExceeded: return .offline
+            default: return .unavailable
+            }
+        case StorageErrorDomain:
+            switch StorageErrorCode(rawValue: error.code) {
+            case .unauthorized, .unauthenticated: return .notAllowed
+            case .retryLimitExceeded: return .offline
+            default: return .unavailable
+            }
+        case AuthErrors.domain:
+            switch AuthErrorCode(rawValue: error.code) {
+            case .networkError: return .offline
+            case .userMismatch: return .accountMismatch
+            case .invalidCredential, .missingOrInvalidNonce: return .appleSignInFailed
+            default: return .unavailable
+            }
+        case NSURLErrorDomain: return .offline
+        default: return .unavailable
+        }
+    }
+}
+
+/// A continuation may be resumed only once, and here two callbacks race for it.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+
+    init(_ continuation: CheckedContinuation<Void, Error>) { self.continuation = continuation }
+
+    func resume(with result: Result<Void, Error>) {
+        lock.lock()
+        let waiting = continuation
+        continuation = nil
+        lock.unlock()
+        waiting?.resume(with: result)
+    }
+}

@@ -1,0 +1,356 @@
+#if DEBUG
+import UIKit
+
+/// The whole archive in memory: for previews, unit tests and screenshots.
+/// It never touches the network and never ships in a release build.
+///
+/// It follows the same rules as the server where a test depends on them:
+/// invitations work once, and an owner cannot walk away from relatives.
+@MainActor
+final class DemoBackend: ArchiveBackend {
+    private(set) var account = Broadcast<Account?>(nil)
+    private(set) var allFamilies = Broadcast<[Family]>([])
+    private(set) var memberRoles = Broadcast<[String: [Member]]>([:])
+    private(set) var openInvitations = Broadcast<[Invitation]>([])
+    private(set) var allPeople = Broadcast<[String: [Person]]>([:])
+    private(set) var allPhotos = Broadcast<[String: [Photo]]>([:])
+    private var files: [String: Data] = [:]
+
+    /// When set, the next call that writes throws it.
+    var nextFailure: AevumError?
+
+    init(signedIn: Bool = false, sample: Bool = false) {
+        let me = Account(id: "demo-user", displayName: "Elena Marsh")
+        if signedIn { account.value = me }
+        if sample { loadSample(owner: me) }
+    }
+
+    private func failIfAsked() throws {
+        if let failure = nextFailure {
+            nextFailure = nil
+            throw failure
+        }
+    }
+
+    // MARK: Account
+
+    func accounts() -> AsyncStream<Account?> {
+        AsyncStream { continuation in
+            account.subscribe { continuation.yield($0) }
+        }
+    }
+
+    func signIn(with credential: AppleCredential) async throws {
+        try failIfAsked()
+        let name = credential.fullName.map { PersonNameComponentsFormatter().string(from: $0) } ?? ""
+        account.value = Account(id: credential.identityToken, displayName: name)
+    }
+
+    func signOut() async throws { account.value = nil }
+
+    func deleteAccount(confirmedBy credential: AppleCredential, includingSharedArchives: Bool) async throws {
+        try failIfAsked()
+        guard let me = account.value else { throw AevumError.notAllowed }
+        guard credential.identityToken == me.id else { throw AevumError.accountMismatch }
+        let mine = allFamilies.value.filter { $0.memberIDs.contains(me.id) }
+        let owned = mine.filter { $0.ownerID == me.id }
+        if !includingSharedArchives, owned.contains(where: { $0.memberIDs.count > 1 }) {
+            throw AevumError.ownsSharedArchive
+        }
+        for family in mine {
+            if family.ownerID == me.id {
+                allFamilies.value.removeAll { $0.id == family.id }
+                allPeople.value[family.id] = nil
+                allPhotos.value[family.id] = nil
+                memberRoles.value[family.id] = nil
+            } else {
+                try await leave(family, as: me)
+            }
+        }
+        account.value = nil
+    }
+
+    // MARK: Family
+
+    func families(for account: Account) -> AsyncThrowingStream<[Family], Error> {
+        stream(allFamilies) { $0.filter { $0.memberIDs.contains(account.id) } }
+    }
+
+    func createFamily(named name: String, by account: Account) async throws {
+        try failIfAsked()
+        allFamilies.value.append(Family(
+            id: UUID().uuidString, name: name, ownerID: account.id, ownerName: account.displayName, memberIDs: [account.id]
+        ))
+    }
+
+    func renameFamily(_ family: Family, to name: String) async throws {
+        try failIfAsked()
+        change(family) { $0.name = name }
+    }
+
+    func members(of family: Family) -> AsyncThrowingStream<[Member], Error> {
+        stream(memberRoles) { $0[family.id] ?? [] }
+    }
+
+    func remove(_ member: Member, from family: Family) async throws {
+        try failIfAsked()
+        memberRoles.value[family.id]?.removeAll { $0.id == member.id }
+        change(family) { $0.memberIDs.removeAll { $0 == member.id } }
+    }
+
+    func handOver(_ family: Family, to member: Member, by account: Account) async throws {
+        try failIfAsked()
+        guard family.ownerID == account.id else { throw AevumError.notAllowed }
+        memberRoles.value[family.id]?.removeAll { $0.id == member.id }
+        memberRoles.value[family.id, default: []].append(
+            Member(id: account.id, name: account.displayName, role: .editor)
+        )
+        change(family) {
+            $0.ownerID = member.id
+            $0.ownerName = member.name
+        }
+    }
+
+    func leave(_ family: Family, as account: Account) async throws {
+        try failIfAsked()
+        guard family.ownerID != account.id else { throw AevumError.notAllowed }
+        memberRoles.value[family.id]?.removeAll { $0.id == account.id }
+        change(family) { $0.memberIDs.removeAll { $0 == account.id } }
+    }
+
+    private func change(_ family: Family, _ edit: (inout Family) -> Void) {
+        guard let index = allFamilies.value.firstIndex(where: { $0.id == family.id }) else { return }
+        edit(&allFamilies.value[index])
+    }
+
+    // MARK: Invitations
+
+    func invitations(to family: Family) -> AsyncThrowingStream<[Invitation], Error> {
+        stream(openInvitations) { $0.filter { $0.familyID == family.id } }
+    }
+
+    func createInvitation(to family: Family, role: Role, by account: Account) async throws -> Invitation {
+        try failIfAsked()
+        let invitation = Invitation(
+            code: .random(), familyID: family.id, familyName: family.name, role: role,
+            createdBy: account.id, expiresAt: Date(timeIntervalSinceNow: 7 * 24 * 60 * 60)
+        )
+        openInvitations.value.append(invitation)
+        return invitation
+    }
+
+    func withdraw(_ invitation: Invitation) async throws {
+        try failIfAsked()
+        openInvitations.value.removeAll { $0.id == invitation.id }
+    }
+
+    func invitation(for code: InvitationCode) async throws -> Invitation {
+        try failIfAsked()
+        guard let found = openInvitations.value.first(where: { $0.code == code && $0.expiresAt > Date() }) else {
+            throw AevumError.invitationNotValid
+        }
+        return found
+    }
+
+    func accept(_ invitation: Invitation, as account: Account) async throws {
+        _ = try await self.invitation(for: invitation.code)
+        openInvitations.value.removeAll { $0.id == invitation.id }
+        memberRoles.value[invitation.familyID, default: []].append(
+            Member(id: account.id, name: account.displayName, role: invitation.role)
+        )
+        if let family = allFamilies.value.first(where: { $0.id == invitation.familyID }) {
+            change(family) { $0.memberIDs.append(account.id) }
+        }
+    }
+
+    // MARK: People
+
+    func people(in family: Family) -> AsyncThrowingStream<[Person], Error> {
+        stream(allPeople) { $0[family.id] ?? [] }
+    }
+
+    func save(_ people: [Person], new: Set<String>, in family: Family, by account: Account) async throws {
+        try failIfAsked()
+        var current = allPeople.value[family.id] ?? []
+        for person in people {
+            if let index = current.firstIndex(where: { $0.id == person.id }) {
+                current[index] = person
+            } else {
+                current.append(person)
+            }
+        }
+        allPeople.value[family.id] = current
+    }
+
+    func delete(_ person: Person, saving changed: [Person], untagging photos: [Photo], in family: Family) async throws {
+        try failIfAsked()
+        var current = allPeople.value[family.id] ?? []
+        for other in changed {
+            if let index = current.firstIndex(where: { $0.id == other.id }) { current[index] = other }
+        }
+        current.removeAll { $0.id == person.id }
+        allPeople.value[family.id] = current
+        for var photo in photos {
+            photo.personIDs.removeAll { $0 == person.id }
+            try await update(photo)
+        }
+    }
+
+    // MARK: Photos
+
+    func photos(in family: Family) -> AsyncThrowingStream<[Photo], Error> {
+        stream(allPhotos) { ($0[family.id] ?? []).sorted { $0.addedAt > $1.addedAt } }
+    }
+
+    func add(_ image: PreparedImage, of personIDs: [String], to family: Family, by account: Account) async throws {
+        try failIfAsked()
+        let id = UUID().uuidString
+        let path = "families/\(family.id)/media/\(id)/original/photo.\(image.fileExtension)"
+        files[path] = image.data
+        allPhotos.value[family.id, default: []].append(Photo(
+            id: id, personIDs: personIDs, takenAt: image.takenAt, addedAt: Date(), addedBy: account.id, originalPath: path
+        ))
+    }
+
+    func update(_ photo: Photo) async throws {
+        try failIfAsked()
+        for (family, photos) in allPhotos.value {
+            if let index = photos.firstIndex(where: { $0.id == photo.id }) {
+                allPhotos.value[family]?[index] = photo
+            }
+        }
+    }
+
+    func delete(_ photo: Photo) async throws {
+        try failIfAsked()
+        for family in allPhotos.value.keys { allPhotos.value[family]?.removeAll { $0.id == photo.id } }
+        if let path = photo.originalPath { files[path] = nil }
+    }
+
+    func imageData(at path: String) async throws -> Data {
+        guard let data = files[path] else { throw AevumError.unavailable }
+        return data
+    }
+
+    private func stream<Value, Output>(
+        _ source: Broadcast<Value>,
+        _ transform: @escaping (Value) -> Output
+    ) -> AsyncThrowingStream<Output, Error> {
+        AsyncThrowingStream { continuation in
+            source.subscribe { continuation.yield(transform($0)) }
+        }
+    }
+
+    // MARK: A made-up family
+
+    private func loadSample(owner: Account) {
+        let family = Family(
+            id: "demo-family", name: "The Marsh Family", ownerID: owner.id, ownerName: owner.displayName,
+            memberIDs: [owner.id, "demo-theo", "demo-ruth"]
+        )
+        allFamilies.value = [family]
+        memberRoles.value = [family.id: [
+            Member(id: "demo-theo", name: "Theo Marsh", role: .editor),
+            Member(id: "demo-ruth", name: "Ruth Calder", role: .viewer),
+        ]]
+
+        func person(
+            _ id: String, _ name: String, _ birth: String?, _ death: String? = nil,
+            parents: [String] = [], partner: String? = nil, story: String = "", photo: String? = nil
+        ) -> Person {
+            var person = Person(id: id, name: name)
+            person.birth = birth.flatMap { PartialDate($0) }
+            person.death = death.flatMap { PartialDate($0) }
+            person.isDeceased = death != nil
+            person.parentIDs = parents
+            person.spouseIDs = partner.map { [$0] } ?? []
+            person.biography = story
+            person.photoID = photo
+            return person
+        }
+        allPeople.value = [family.id: [
+            person("arthur", "Arthur Marsh", "1928-03-14", "2009", partner: "ines",
+                   story: "Kept bees behind the house and wrote down the weather every morning for forty years.", photo: "photo-1"),
+            person("ines", "Ines Marsh", "1931", "2015-11-02", partner: "arthur", photo: "photo-2"),
+            person("walter", "Walter Calder", "1925", "1998", partner: "june"),
+            person("june", "June Calder", "1930-06", "2020", partner: "walter"),
+            person("david", "David Marsh", "1956-08-21", parents: ["arthur", "ines"], partner: "ruth", photo: "photo-3"),
+            person("clara", "Clara Marsh", "1959", parents: ["arthur", "ines"]),
+            person("ruth", "Ruth Calder", "1958-02-03", parents: ["walter", "june"], partner: "david"),
+            person("elena", "Elena Marsh", "1984-05-30", parents: ["david", "ruth"], partner: "sam", photo: "photo-4"),
+            person("theo", "Theo Marsh", "1987", parents: ["david", "ruth"]),
+            person("sam", "Sam Okoye", "1983", partner: "elena"),
+            person("noor", "Noor Marsh Okoye", "2014", parents: ["elena", "sam"]),
+            person("ivo", "Ivo Marsh Okoye", "2017-12", parents: ["elena", "sam"]),
+        ]]
+
+        let samples: [(caption: String, people: [String], year: Int, month: Int, hue: CGFloat, symbol: String)] = [
+            ("Arthur with the bees", ["arthur"], 1962, 6, 0.12, "leaf.fill"),
+            ("Ines at the station", ["ines"], 1951, 9, 0.58, "tram.fill"),
+            ("David's first bicycle", ["david"], 1963, 6, 0.33, "bicycle"),
+            ("Elena on the ferry", ["elena"], 1991, 8, 0.55, "ferry.fill"),
+            ("Christmas at Clara's", ["clara", "david", "ruth"], 1991, 12, 0.98, "gift.fill"),
+            ("The old kitchen", [], 1974, 3, 0.08, "house.fill"),
+            ("Theo's birthday", ["theo", "elena"], 1993, 4, 0.80, "birthday.cake.fill"),
+            ("Noor finds a shell", ["noor", "sam"], 2019, 8, 0.50, "beach.umbrella.fill"),
+            ("Ivo and the snowman", ["ivo"], 2021, 12, 0.62, "snowflake"),
+        ]
+        var photos: [Photo] = []
+        for (index, sample) in samples.enumerated() {
+            let id = "photo-\(index + 1)"
+            let path = "families/\(family.id)/media/\(id)/original/photo.jpg"
+            files[path] = Self.picture(hue: sample.hue, symbol: sample.symbol, tall: index.isMultiple(of: 3))
+            photos.append(Photo(
+                id: id,
+                caption: sample.caption,
+                personIDs: sample.people,
+                takenAt: Calendar.current.date(from: DateComponents(year: sample.year, month: sample.month, day: 12)),
+                addedAt: Date(timeIntervalSinceNow: Double(-index) * 3600),
+                addedBy: owner.id,
+                status: .processed,
+                originalPath: path
+            ))
+        }
+        allPhotos.value = [family.id: photos]
+        openInvitations.value = [Invitation(
+            code: InvitationCode(rawValue: "7KQ2M9XWT4HB6RNP")!, familyID: family.id, familyName: family.name,
+            role: .viewer, createdBy: owner.id, expiresAt: Date(timeIntervalSinceNow: 5 * 24 * 60 * 60)
+        )]
+    }
+
+    private static func picture(hue: CGFloat, symbol: String, tall: Bool) -> Data {
+        let size = tall ? CGSize(width: 600, height: 800) : CGSize(width: 800, height: 600)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { context in
+            let colors = [
+                UIColor(hue: hue, saturation: 0.35, brightness: 0.92, alpha: 1).cgColor,
+                UIColor(hue: hue, saturation: 0.55, brightness: 0.55, alpha: 1).cgColor,
+            ]
+            let gradient = CGGradient(colorsSpace: nil, colors: colors as CFArray, locations: nil)!
+            context.cgContext.drawLinearGradient(
+                gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: []
+            )
+            let configuration = UIImage.SymbolConfiguration(pointSize: 200, weight: .light)
+            if let image = UIImage(systemName: symbol, withConfiguration: configuration)?
+                .withTintColor(.white.withAlphaComponent(0.85), renderingMode: .alwaysOriginal) {
+                image.draw(at: CGPoint(x: (size.width - image.size.width) / 2, y: (size.height - image.size.height) / 2))
+            }
+        }
+    }
+}
+
+/// A value that tells everybody listening when it changes.
+@MainActor
+final class Broadcast<Value> {
+    var value: Value { didSet { listeners.forEach { $0(value) } } }
+    private var listeners: [(Value) -> Void] = []
+
+    init(_ value: Value) { self.value = value }
+
+    func subscribe(_ listener: @escaping (Value) -> Void) {
+        listeners.append(listener)
+        listener(value)
+    }
+}
+#endif

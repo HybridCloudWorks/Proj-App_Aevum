@@ -1,0 +1,56 @@
+import Foundation
+
+/// What Sign in with Apple hands over.
+struct AppleCredential: Sendable {
+    var identityToken: String
+    var rawNonce: String?
+    var authorizationCode: String?
+    var fullName: PersonNameComponents?
+}
+
+/// Everything the app needs from a server, in the app's own terms.
+///
+/// Screens and models only know this protocol. Google's Firebase is one
+/// implementation (`FirebaseBackend`); another host could take its place without
+/// touching a screen. `DemoBackend` keeps everything in memory for previews,
+/// tests and screenshots.
+@MainActor
+protocol ArchiveBackend: AnyObject {
+    // Account
+    func accounts() -> AsyncStream<Account?>
+    func signIn(with credential: AppleCredential) async throws
+    func signOut() async throws
+    /// Deletes the account and everything only this person uses. Throws
+    /// `ownsSharedArchive` before touching anything when relatives still use an
+    /// archive this person owns, unless `includingSharedArchives` is true.
+    func deleteAccount(confirmedBy credential: AppleCredential, includingSharedArchives: Bool) async throws
+
+    // Family and who can open it
+    func families(for account: Account) -> AsyncThrowingStream<[Family], Error>
+    func createFamily(named name: String, by account: Account) async throws
+    func renameFamily(_ family: Family, to name: String) async throws
+    func members(of family: Family) -> AsyncThrowingStream<[Member], Error>
+    func remove(_ member: Member, from family: Family) async throws
+    func handOver(_ family: Family, to member: Member, by account: Account) async throws
+    func leave(_ family: Family, as account: Account) async throws
+
+    // Invitations
+    func invitations(to family: Family) -> AsyncThrowingStream<[Invitation], Error>
+    func createInvitation(to family: Family, role: Role, by account: Account) async throws -> Invitation
+    func withdraw(_ invitation: Invitation) async throws
+    func invitation(for code: InvitationCode) async throws -> Invitation
+    func accept(_ invitation: Invitation, as account: Account) async throws
+
+    // The tree
+    func people(in family: Family) -> AsyncThrowingStream<[Person], Error>
+    /// Saves people whose records changed. `new` names the ones to create.
+    func save(_ people: [Person], new: Set<String>, in family: Family, by account: Account) async throws
+    func delete(_ person: Person, saving changed: [Person], untagging photos: [Photo], in family: Family) async throws
+
+    // Photos
+    func photos(in family: Family) -> AsyncThrowingStream<[Photo], Error>
+    func add(_ image: PreparedImage, of personIDs: [String], to family: Family, by account: Account) async throws
+    func update(_ photo: Photo) async throws
+    func delete(_ photo: Photo) async throws
+    func imageData(at path: String) async throws -> Data
+}
