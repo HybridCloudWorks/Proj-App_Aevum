@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Boots the newest available simulator of one kind and waits until it is ready.
+# Boots the newest ordinary simulator of one kind and waits until it is ready.
+# Folding iPhones have two displays, so an ordinary one is preferred.
 # Tests must not start on a simulator that is still booting.
 #
 # Usage: boot-simulator.sh <iPhone|iPad>
@@ -16,8 +17,12 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
     if not match:
         continue
     version = tuple(int(part) for part in match.groups())
-    found += [(version, device["name"], device["udid"]) for device in devices if device["name"].startswith(kind)]
-print(max(found)[2] if found else "")
+    for device in devices:
+        name = device["name"]
+        if name.startswith(kind):
+            ordinary = re.fullmatch(r"iPhone \d+( Pro)?|iPad Pro .*", name) is not None
+            found.append((ordinary, version, name, device["udid"]))
+print(max(found)[3] if found else "")
 ')"
 if [ -z "$udid" ]; then
   echo "No available $kind simulator was found." >&2
