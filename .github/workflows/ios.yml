@@ -73,9 +73,11 @@ jobs:
 
       # Made-up people and drawn pictures, from DemoBackend.
       - name: Take screenshots
+        if: ${{ !cancelled() }}
         run: scripts/take-screenshots.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/screenshots"
 
       - name: Upload the screenshots
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: screenshots-${{ matrix.device }}
