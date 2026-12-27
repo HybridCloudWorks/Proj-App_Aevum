@@ -9,6 +9,14 @@ struct PhotosView: View {
     @State private var columns = 3
     @Environment(\.horizontalSizeClass) private var width
 
+    /// A year stays in view while its photos scroll under it. On Vision Pro's
+    /// glass that would take a dark band across the window, so there it scrolls.
+    #if os(visionOS)
+    private static let pinned: PinnedScrollableViews = []
+    #else
+    private static let pinned: PinnedScrollableViews = .sectionHeaders
+    #endif
+
     private struct Year: Identifiable {
         let id: Int
         var photos: [Photo]
@@ -28,7 +36,7 @@ struct PhotosView: View {
                 LazyVGrid(
                     columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns),
                     spacing: 2,
-                    pinnedViews: .sectionHeaders
+                    pinnedViews: Self.pinned
                 ) {
                     ForEach(years) { year in
                         Section {
@@ -42,7 +50,7 @@ struct PhotosView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal)
                                 .padding(.vertical, 8)
-                                .background(.pinnedHeading)
+                                .background(Self.pinned.isEmpty ? AnyShapeStyle(.clear) : AnyShapeStyle(.background))
                         }
                     }
                 }

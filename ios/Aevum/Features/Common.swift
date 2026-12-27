@@ -61,12 +61,21 @@ extension ShapeStyle where Self == AnyShapeStyle {
         #endif
     }
 
-    /// Behind a heading that stays put while photos scroll under it.
-    static var pinnedHeading: AnyShapeStyle {
+    /// Behind a person's initials. Tinted letters are hard to read on glass, so
+    /// Vision Pro gets white ones on the full color.
+    static var initialsBackground: AnyShapeStyle {
         #if os(visionOS)
-        AnyShapeStyle(.regularMaterial)
+        AnyShapeStyle(.tint)
         #else
-        AnyShapeStyle(.background)
+        AnyShapeStyle(.tint.opacity(0.15))
+        #endif
+    }
+
+    static var initials: AnyShapeStyle {
+        #if os(visionOS)
+        AnyShapeStyle(.white)
+        #else
+        AnyShapeStyle(.tint)
         #endif
     }
 }
@@ -130,13 +139,13 @@ struct Portrait: View {
                 StoredImage(path: photo.gridPath, maximumPixels: Int(size * 3))
             } else {
                 ZStack {
-                    Rectangle().fill(.tint.opacity(0.15))
+                    Rectangle().fill(.initialsBackground)
                     if person.initials.isEmpty {
-                        Image(systemName: "person.fill").foregroundStyle(.tint)
+                        Image(systemName: "person.fill").foregroundStyle(.initials)
                     } else {
                         Text(person.initials)
                             .font(.system(size: size * 0.38, weight: .semibold, design: .serif))
-                            .foregroundStyle(.tint)
+                            .foregroundStyle(.initials)
                     }
                 }
             }
