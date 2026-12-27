@@ -47,7 +47,9 @@ struct PreparedImage: Sendable {
             return
         }
 
-        for (pixels, quality) in [(max(width, height), 0.92), (6000, 0.9), (4500, 0.85), (3000, 0.8)] {
+        // Give up quality first and size after that, a step at a time.
+        for (scale, quality) in [(1, 0.92), (0.8, 0.88), (0.6, 0.85), (0.45, 0.8), (0.3, 0.75)] {
+            let pixels = Int(Double(max(width, height)) * scale)
             guard let smaller = Self.jpeg(source, properties, maximumPixels: pixels, quality: quality) else { continue }
             if smaller.data.count <= maximumBytes {
                 self.data = smaller.data

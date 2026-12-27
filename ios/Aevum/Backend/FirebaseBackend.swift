@@ -86,7 +86,11 @@ final class FirebaseBackend: ArchiveBackend {
     func deleteAccount(confirmedBy credential: AppleCredential, includingSharedArchives: Bool) async throws {
         guard let user = auth.currentUser else { throw AevumError.notAllowed }
         try await translatingErrors {
-            _ = try await user.reauthenticate(with: firebaseCredential(credential))
+            // Firebase's async version hands back the other person instead of an
+            // error when somebody signs in with a different Apple Account
+            // (seen in 13.3.0), so compare them here before deleting anything.
+            let confirmed = try await user.reauthenticate(with: firebaseCredential(credential))
+            guard confirmed.user.uid == user.uid else { throw AevumError.accountMismatch }
 
             let snapshot = try await store.collection("families")
                 .whereField("collaboratorIds", arrayContains: user.uid)
