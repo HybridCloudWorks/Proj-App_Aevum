@@ -21,7 +21,12 @@ struct AevumApp: App {
         if launch.isUnitTest { return DemoBackend() }
         if launch.isDemo { return DemoBackend(signedIn: !launch.startsSignedOut, sample: launch.showsSample) }
         #endif
+        #if WITHOUT_FIREBASE
+        // Only project-without-firebase.yml sets this. See that file.
+        return DemoBackend()
+        #else
         return FirebaseBackend()
+        #endif
     }
 }
 

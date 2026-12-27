@@ -52,11 +52,10 @@ jobs:
             minutes: 60
           - device: Apple Vision Pro
             simulator: "Apple Vision Pro.*"
-            emulators: true
-            # Google ships Firestore for visionOS as source only, and building
-            # it takes most of this time.
-            firestore-source: "1"
-            minutes: 120
+            # Everything but Firebase, which takes hours to build for visionOS.
+            # vision-firebase.yml builds that.
+            spec: project-without-firebase.yml
+            minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -72,7 +71,7 @@ jobs:
 
       - name: Generate the Xcode project
         working-directory: ios
-        run: xcodegen generate
+        run: xcodegen generate --spec "${{ matrix.spec || 'project.yml' }}"
 
       - name: Boot a simulator
         env:
@@ -81,18 +80,14 @@ jobs:
 
       # Firebase keeps the sign-in in the keychain, which needs a signature. The
       # simulator accepts an ad-hoc one ("-"), so no certificate is involved.
-      # The Firestore variable is set only where it is needed: any value,
-      # even an empty one, switches Firebase to building from source.
       - name: Build the app and its tests
-        env:
-          FROM_SOURCE: ${{ matrix.firestore-source }}
         run: |
-          if [ -n "$FROM_SOURCE" ]; then export FIREBASE_SOURCE_FIRESTORE=1; fi
           ios/scripts/ci-xcodebuild.sh build build-for-testing \
             -project ios/Aevum.xcodeproj -scheme Aevum \
             -destination "id=$SIMULATOR_UDID" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual AD_HOC_CODE_SIGNING_ALLOWED=YES
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO
 
       - name: Run the unit tests
         run: |

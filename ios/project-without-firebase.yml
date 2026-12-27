@@ -1,0 +1,23 @@
+# The same app without Firebase, on made-up data only. It builds in minutes for
+# Apple Vision Pro, where Firebase takes hours, so it is what CI uses to test and
+# photograph the screens there. Never ship it.
+include:
+  - project.yml
+packages:REPLACE: {}
+targets:
+  Aevum:
+    sources:REPLACE:
+      - path: Aevum
+        excludes:
+          - Support/Info.plist
+          - Support/Aevum.entitlements
+          - Backend/FirebaseBackend.swift
+    dependencies:REPLACE: []
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WITHOUT_FIREBASE"
+  AevumTests:
+    sources:REPLACE:
+      - path: AevumTests
+        excludes:
+          - EmulatorJourneyTests.swift

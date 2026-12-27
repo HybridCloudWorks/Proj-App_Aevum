@@ -72,11 +72,16 @@ reporting or advertising code.
 
 - unit tests and screenshots of each screen on an iPhone, an iPhone Duo, two sizes of iPad and an Apple
   Vision Pro simulator
-- `EmulatorJourneyTests`, on iPhone and Vision Pro: the real Firebase code against the real security rules
+- `EmulatorJourneyTests`, on iPhone: the real Firebase code against the real security rules
   in Google's emulators, with two people sharing one archive
 
-The simulator can't be folded from a script in Xcode 27.2, so look at a half-folded iPhone Duo by hand in
-Xcode's Device Hub.
+Vision Pro is tested in two parts. The quick one leaves Firebase out (`project-without-firebase.yml`) and
+runs the unit tests and screenshots. `vision-firebase.yml` builds the complete app and runs
+`EmulatorJourneyTests` there. Its first build takes hours.
+
+The iPhone Duo simulator starts closed, and Xcode 27.2 has no supported way to open it from a script. So CI
+only sees the outer display. Look at the open and half-folded phone by hand in Xcode's Device Hub. The iPad
+mini run covers the same wide layout at a similar size.
 
 ## Before a real phone can use it
 

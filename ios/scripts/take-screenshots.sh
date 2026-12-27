@@ -26,7 +26,8 @@ shoot() {
   shift
   xcrun simctl terminate "$device" "$bundle" 2>/dev/null || true
   xcrun simctl launch "$device" "$bundle" -demo "$@"
-  sleep 6
+  # A slow Mac can still be animating the first screen after six seconds.
+  sleep 10
   if [ -z "${DISPLAYS:-}" ]; then
     xcrun simctl io "$device" screenshot "$output/$name.png"
   else
