@@ -105,7 +105,7 @@ jobs:
       - name: Test Firebase rules and Private Beta journey
         run: |
           export NODE_PATH="$(npm root -g)"
-          timeout 300s firebase emulators:exec --only auth,firestore,storage --project demo-aevum "node tests/firebase/security-rules.cjs && node tests/firebase/index-contract.cjs && node tests/firebase/private-beta-journey.cjs"
+          timeout 300s firebase emulators:exec --only auth,firestore,storage --project demo-aevum "node tests/firebase/security-rules.cjs && node tests/firebase/membership-rules.cjs && node tests/firebase/index-contract.cjs && node tests/firebase/private-beta-journey.cjs"
 
   preservation:
     name: Preservation Pipeline
@@ -129,6 +129,9 @@ jobs:
         run: pip install --requirement infrastructure/src/functions/preservation-processor/requirements.txt
       - name: Test preservation processor
         working-directory: infrastructure/src/functions/preservation-processor
+        run: python -m unittest discover -s tests -v
+      - name: Test media cleanup
+        working-directory: infrastructure/src/functions/media-cleanup
         run: python -m unittest discover -s tests -v
 
   terraform:
