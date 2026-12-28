@@ -155,8 +155,12 @@ final class PurchaseTests: XCTestCase {
 
     func testAnEndedPlanIsNotHandedOverAgain() async throws {
         try await buy()
-        try store.expireSubscription(productIdentifier: yearly)
-        await settled("the store ends the plan") { await !Purchases.isPaying() }
+        // Right after a purchase the test store can miss the first request.
+        await settled("the store ends the plan") {
+            try? store.expireSubscription(productIdentifier: yearly)
+            try? await Task.sleep(for: .milliseconds(300))
+            return await !Purchases.isPaying()
+        }
         await purchases.refresh()
         XCTAssertNil(session.plan)
         XCTAssertNil(purchases.problem)
