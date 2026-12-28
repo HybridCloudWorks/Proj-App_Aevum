@@ -22,6 +22,8 @@ final class Purchases {
 
     private let session: FamilySession
     private var recorded: Set<UInt64> = []
+    /// Purchases on their way to the server. One can turn up in several places at once.
+    private var underway: Set<UInt64> = []
 
     init(session: FamilySession) { self.session = session }
 
@@ -32,17 +34,32 @@ final class Purchases {
 
     /// Runs for as long as the archive is on screen.
     func run() async {
+        // Renewals, purchases on another device and approvals that came later. This
+        // starts first, so nothing falls between it and the first look below.
+        async let listening: Void = listen()
         isOffered = await Self.isForSale()
+        await refresh()
+        await listening
+    }
+
+    private func listen() async {
+        for await update in Transaction.updates {
+            await waitForPlan()
+            await handle(update)
+        }
+    }
+
+    /// Without the plan, every launch would hand over what the server already has.
+    private func waitForPlan() async {
         while !session.hasLoadedPlan {
             guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
         }
-        await refresh()
-        // Renewals, purchases on another device and approvals that came later.
-        for await update in Transaction.updates { await handle(update) }
     }
 
     /// Hands over whatever Apple says was paid and the server doesn't know yet.
     func refresh() async {
+        await waitForPlan()
+        guard !Task.isCancelled else { return }
         problem = nil
         isUsedElsewhere = false
         for await purchase in Transaction.unfinished { await handle(purchase) }
@@ -91,8 +108,12 @@ final class Purchases {
             return
         }
 
+        guard underway.insert(transaction.id).inserted else { return }
         isConfirming = true
-        defer { isConfirming = false }
+        defer {
+            underway.remove(transaction.id)
+            isConfirming = !underway.isEmpty
+        }
         do {
             try await session.backend.claim(purchase.jwsRepresentation, for: session.family, by: session.account)
             recorded.insert(transaction.id)

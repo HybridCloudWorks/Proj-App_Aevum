@@ -105,13 +105,19 @@ final class PurchaseTests: XCTestCase {
         await settled("Apple knows it was delivered") { await unfinished() == 0 }
     }
 
-    func testAPurchaseMadeElsewhereArrivesByItself() async throws {
+    func testARenewalArrivesByItself() async throws {
+        try await buy()
         let running = Task { [purchases] in await purchases!.run() }
         defer { running.cancel() }
-        await eventually("the plan is for sale") { self.purchases.isOffered }
-        // As if bought on another device, while the archive is open here.
-        try await store.buyProduct(identifier: yearly, options: purchases.options)
-        await eventually("the plan is on", within: 15) { self.session.isPayer }
+        await eventually("the plan is on") { self.session.isPayer }
+        XCTAssertTrue(purchases.isOffered)
+        let firstEnd = try XCTUnwrap(session.plan).expiresAt
+
+        // The archive stays open here, and nobody touches anything.
+        try store.forceRenewalOfSubscription(productIdentifier: yearly)
+        await eventually("the plan lasts longer", within: 15) {
+            self.session.plan.map { $0.expiresAt > firstEnd } ?? false
+        }
     }
 
     func testAPurchaseSurvivesALostConnection() async throws {
