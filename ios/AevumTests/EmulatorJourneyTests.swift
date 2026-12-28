@@ -333,9 +333,7 @@ final class EmulatorJourneyTests: XCTestCase {
             Report(id: "report-\(Self.run)", target: .item(photo.id), reason: .private, note: "", reporterID: theo.id, addedAt: Date()),
             in: family
         )
-        await assertRefused(.notAllowed, "reading what others reported") {
-            for try await _ in backend.reports(in: family) { return }
-        }
+        await assertRefusedReading("reading what others reported", backend.reports(in: family))
         try await backend.block(elena.id, by: theo)
         _ = try await first("Elena is blocked", in: backend.blocked(by: theo)) { $0 == [elena.id] }
         try await backend.unblock(elena.id, by: theo)
