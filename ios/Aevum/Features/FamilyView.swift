@@ -24,7 +24,9 @@ struct FamilyView: View {
                 NavigationSplitView(columnVisibility: .constant(.all)) {
                     list
                         .navigationTitle("People")
+                        #if !os(visionOS)
                         .toolbar(removing: .title)
+                        #endif
                         .toolbar(removing: .sidebarToggle)
                         .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 340)
                 } detail: {
