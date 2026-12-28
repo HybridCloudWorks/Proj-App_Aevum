@@ -11,8 +11,8 @@ must be added here before production code depends on them. Breaking changes
 require a new major contract version and an explicit migration.
 
 **Version 2.0.0** retires the cloud AI features: the `ai_tasks` collection, the
-`ai-processing/` Storage path, and the AI requests on a media item. No released
-app used them, so there is no data to migrate.
+`ai-processing/` Storage path, and the AI requests on a media item. Only
+the removed website and Flutter code referred to them.
 
 ## Conventions
 
