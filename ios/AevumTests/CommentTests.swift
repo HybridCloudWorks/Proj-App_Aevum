@@ -34,7 +34,9 @@ final class CommentTests: XCTestCase {
         await eventually("Ruth sees neither") { ruth.comments.isEmpty && !ruth.photos.contains { $0.id == "photo-5" } }
         try await owner.comment("For me only", about: .item("photo-5"))
         XCTAssertTrue(backend.allComments.value.values.joined().allSatisfy(\.isHidden))
-        await eventually("the owner knows it is hidden") { owner.photos.first { $0.id == "photo-5" }?.isHidden == true }
+        await eventually("the owner knows it is hidden") {
+            owner.photos.first { $0.id == "photo-5" }?.isHidden == true && owner.comments.count == 3
+        }
         photo.isHidden = false
         try await owner.update(photo)
         await eventually("it is all back") { ruth.comments.count == 3 }
