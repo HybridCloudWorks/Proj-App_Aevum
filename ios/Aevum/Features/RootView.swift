@@ -27,7 +27,7 @@ struct RootView: View {
 }
 
 struct ArchiveView: View {
-    enum Screen: String, Hashable { case photos, tree, sharing }
+    enum Screen: String, Hashable { case home, photos, tree, sharing, search }
 
     let session: FamilySession
     @State private var screen = Self.firstScreen
@@ -41,6 +41,9 @@ struct ArchiveView: View {
 
     var body: some View {
         TabView(selection: $screen) {
+            Tab("Home", systemImage: "house", value: Screen.home) {
+                HomeView { screen = $0 }
+            }
             Tab("Photos", systemImage: "photo.on.rectangle", value: Screen.photos) {
                 PhotosView()
             }
@@ -49,6 +52,9 @@ struct ArchiveView: View {
             }
             Tab("Sharing", systemImage: "person.badge.key", value: Screen.sharing) {
                 SharingView()
+            }
+            Tab(value: Screen.search, role: .search) {
+                SearchView()
             }
         }
         .environment(session)
@@ -63,11 +69,13 @@ struct ArchiveView: View {
     private static var firstScreen: Screen {
         #if DEBUG
         switch DemoLaunch.current.screen {
+        case "photos", "photo": return .photos
+        case "search": return .search
         case "tree", "person": return .tree
         case "sharing", "export": return .sharing
         default: break
         }
         #endif
-        return .photos
+        return .home
     }
 }

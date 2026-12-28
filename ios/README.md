@@ -8,6 +8,8 @@ relatives its owner invites. The server is the Firebase project described in
 
 - Sign in with Apple, sign out, and deleting the account from inside the app
 - Start a family archive, or join one with a single-use invitation code
+- A home screen with a photo for today, the family at a glance and what was added last
+- One search across people, stories, captions, months and years
 - A family tree with parents, partners, children, brothers and sisters, dates that may be incomplete,
   and stories
 - Photos with captions, dates, stories and the people in them. Originals are kept byte for byte up to
@@ -32,6 +34,8 @@ One target, native on each platform. Screens go by the room they have and never 
 | iPhone Duo | Closed it behaves like an iPhone. Open, the list stands beside the tree and a photo beside its story, on either side of the fold |
 | iPad, any size or window | Like an open iPhone Duo |
 | Apple Vision Pro | The same side-by-side layouts on glass, with highlights where the person looks |
+
+Light and dark are Apple's own, and follow the device: the app only uses the system's colors and materials.
 
 Every iPhone and iPad that runs version 27 is supported. That starts at iPhone 11, iPad (9th generation),
 iPad mini (6th generation), iPad Air (4th generation), 11-inch iPad Pro (2nd generation) and 12.9-inch
