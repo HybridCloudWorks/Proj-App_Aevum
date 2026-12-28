@@ -26,6 +26,8 @@ env:
   TF_INPUT: "0"
   TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
   TF_VAR_firebase_storage_bucket: ${{ vars.FIREBASE_STORAGE_BUCKET }}
+  # Empty until the app is in App Store Connect. Only the functions use it.
+  TF_VAR_app_apple_id: ${{ vars.APP_APPLE_ID }}
 
 jobs:
   plan:

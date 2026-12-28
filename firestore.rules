@@ -1,4 +1,4 @@
-// Canonical schema and authorization semantics: docs/data-contract.md (v2.0.0)
+// Canonical schema and authorization semantics: docs/data-contract.md (v2.1.0)
 rules_version = '2';
 
 service cloud.firestore {
@@ -209,6 +209,23 @@ service cloud.firestore {
         collaboratorExistsAfter(resource.data.familyId, request.auth.uid);
     }
 
+    function purchaseClaimValid() {
+      return isSignedIn() &&
+        request.resource.data.keys().hasOnly([
+          'familyId',
+          'payerId',
+          'signedTransaction',
+          'status',
+          'createdAt'
+        ]) &&
+        request.resource.data.payerId == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.signedTransaction is string &&
+        request.resource.data.signedTransaction.size() <= 20000 &&
+        request.auth.uid in familyDoc(request.resource.data.familyId).data.collaboratorIds;
+    }
+
     function collaboratorRoleValid() {
       return request.resource.data.role in ['editor', 'viewer'];
     }
@@ -399,11 +416,25 @@ service cloud.firestore {
     }
 
     // -----------------------------------------------------------------------
-    // What a family has paid for. Written by the server only.
+    // What a family has paid for. Written by the server only. The owner may
+    // remove it, together with the archive it belongs to.
     // -----------------------------------------------------------------------
     match /family_entitlements/{familyId} {
       allow read: if canReadFamily(familyId);
-      allow write: if false;
+      allow create, update: if false;
+      allow delete: if isFamilyOwner(familyId);
+    }
+
+    // -----------------------------------------------------------------------
+    // A purchase signed by Apple, handed in by a member of the family it is for.
+    // The server checks it, answers in `status`, and grants the plan itself. The
+    // person who paid sees the answer and clears it away.
+    // -----------------------------------------------------------------------
+    match /purchase_claims/{claimId} {
+      allow read: if isSignedIn() && resource.data.payerId == request.auth.uid;
+      allow create: if purchaseClaimValid();
+      allow update: if false;
+      allow delete: if isSignedIn() && resource.data.payerId == request.auth.uid;
     }
 
     // -----------------------------------------------------------------------

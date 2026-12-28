@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 
 /// Deleting an account from inside the app, which Apple requires of every app
@@ -9,6 +10,8 @@ struct DeleteAccountView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var runner = ActionRunner()
     @State private var deletesForEveryone = false
+    @State private var isPaying = false
+    @State private var isManagingPlan = false
 
     var body: some View {
         NavigationStack {
@@ -19,6 +22,17 @@ struct DeleteAccountView: View {
                     Label("Photos and people you added to somebody else's archive stay there.", systemImage: "person.3")
                 } footer: {
                     Text("This can't be undone. Save any photos you want to keep first.")
+                }
+
+                // Apple keeps charging after an account is gone, so say it in time.
+                if isPaying {
+                    Section {
+                        Button("Cancel the plan with Apple") { isManagingPlan = true }
+                    } header: {
+                        Text("Your family plan")
+                    } footer: {
+                        Text("You pay for a family plan. Deleting your account doesn't cancel it, and Apple keeps charging you until you do.")
+                    }
                 }
 
                 if ownsSharedArchive {
@@ -56,5 +70,7 @@ struct DeleteAccountView: View {
             .interactiveDismissDisabled(runner.isRunning)
         }
         .errorAlert(runner)
+        .manageSubscriptionsSheet(isPresented: $isManagingPlan)
+        .task { isPaying = await Purchases.isPaying() }
     }
 }

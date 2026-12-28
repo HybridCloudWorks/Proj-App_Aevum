@@ -10,6 +10,10 @@ enum AevumError: LocalizedError, Equatable {
     case unreadableImage
     case appleSignInFailed
     case accountMismatch
+    case purchaseFailed
+    case purchaseNotConfirmed
+    case purchaseRefused
+    case planUsedElsewhere
     case unavailable
 
     var errorDescription: String? {
@@ -30,6 +34,14 @@ enum AevumError: LocalizedError, Equatable {
             "Sign in with Apple didn't finish. Try again."
         case .accountMismatch:
             "That is a different Apple Account from the one you use with Aevum."
+        case .purchaseFailed:
+            "The App Store couldn't finish the purchase. Try again in a moment."
+        case .purchaseNotConfirmed:
+            "Apple has your purchase, but Aevum hasn't recorded it yet. It checks again whenever you open the app."
+        case .purchaseRefused:
+            "Aevum couldn't confirm this purchase, so the plan isn't on. If Apple charged you, you can ask Apple for a refund."
+        case .planUsedElsewhere:
+            "The plan you pay for belongs to another archive."
         case .unavailable:
             "Something went wrong. Try again in a moment."
         }

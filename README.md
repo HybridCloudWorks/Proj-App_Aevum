@@ -10,7 +10,7 @@ Aevum is not released yet. What has to be proven first is in the
 | :-- | :-- |
 | [`ios/`](ios/README.md) | The app: SwiftUI for iOS, iPadOS and visionOS 27 |
 | [`firestore.rules`](firestore.rules), [`storage.rules`](storage.rules) | Who can read and change what |
-| [`infrastructure/`](infrastructure/README.md) | Google Cloud resources in Terraform, and two Python functions |
+| [`infrastructure/`](infrastructure/README.md) | Google Cloud resources in Terraform, and the Python functions |
 | [`tests/firebase/`](tests/firebase) | Tests of the rules against Google's emulators |
 | [`docs/data-contract.md`](docs/data-contract.md) | Every field and storage path, and who may write it |
 
@@ -19,7 +19,7 @@ The server is the Firebase project `aevum-heritage`.
 ## Checks
 
 Every pull request runs [PR Validation](.github/workflows/validation.yml): the Firebase rules in an emulator,
-both functions, and both Terraform folders. A change to the app or the rules also runs
+the functions, and both Terraform folders. A change to the app or the rules also runs
 [iOS](.github/workflows/ios.yml), which tests the app on five kinds of simulator. A change to the Firebase
 code also runs [Vision Pro with Firebase](.github/workflows/vision-firebase.yml).
 

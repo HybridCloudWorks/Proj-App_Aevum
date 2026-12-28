@@ -8,7 +8,7 @@ Aevum uses one reviewed dependency graph per ecosystem.
 
 ## Cloud Functions
 
-Every direct Python requirement uses an exact `==` pin. CI rejects unpinned direct requirements before installing and testing the preservation processor.
+Every direct Python requirement uses an exact `==` pin. CI rejects unpinned direct requirements before installing and testing the functions.
 
 ## Terraform
 
@@ -16,4 +16,4 @@ Each root module commits its own `.terraform.lock.hcl`. CI requires both files, 
 
 ## Automated updates
 
-Dependabot checks both Python functions, both Terraform roots, and GitHub Actions weekly. Minor and patch updates are grouped where supported; changes remain pull requests subject to the normal validation and review gates. Major updates remain isolated for explicit compatibility review.
+Dependabot checks the three Python function folders, both Terraform roots, and GitHub Actions weekly. Minor and patch updates are grouped where supported; changes remain pull requests subject to the normal validation and review gates. Major updates remain isolated for explicit compatibility review.

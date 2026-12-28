@@ -33,6 +33,23 @@ variable "firebase_storage_bucket" {
   type        = string
 }
 
+variable "firestore_location" {
+  description = "Where the Firestore database is. Its events can only be received there."
+  type        = string
+  default     = "nam5"
+}
+
+variable "app_apple_id" {
+  description = "The app's number in App Store Connect. While it is empty, only test purchases count."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[0-9]*$", var.app_apple_id))
+    error_message = "The app's Apple ID has digits only, or is empty."
+  }
+}
+
 provider "google" {
   project = var.project_id
   region  = var.region
@@ -74,6 +91,11 @@ resource "google_project_service" "apis" {
 resource "google_service_account" "preservation_sa" {
   account_id   = "aevum-preservation-sa"
   display_name = "Aevum preservation processor"
+}
+
+resource "google_service_account" "plans_sa" {
+  account_id   = "aevum-family-plans-sa"
+  display_name = "Aevum family plans"
 }
 
 resource "google_service_account" "cleanup_sa" {
@@ -153,6 +175,26 @@ resource "google_storage_bucket_iam_member" "cleanup_archive_user" {
   bucket = data.google_storage_bucket.archive.name
   role   = "roles/storage.objectUser"
   member = "serviceAccount:${google_service_account.cleanup_sa.email}"
+}
+
+# Family plans read families and write what they have paid for. This identity has
+# no access to a photo.
+resource "google_project_iam_member" "plans_run_invoker" {
+  project = var.project_id
+  role    = "roles/run.invoker"
+  member  = "serviceAccount:${google_service_account.plans_sa.email}"
+}
+
+resource "google_project_iam_member" "plans_event_receiver" {
+  project = var.project_id
+  role    = "roles/eventarc.eventReceiver"
+  member  = "serviceAccount:${google_service_account.plans_sa.email}"
+}
+
+resource "google_project_iam_member" "plans_firestore_user" {
+  project = var.project_id
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${google_service_account.plans_sa.email}"
 }
 
 # -----------------------------------------------------------------------------
@@ -283,4 +325,116 @@ resource "google_cloudfunctions2_function" "media_cleanup" {
       value     = data.google_storage_bucket.firebase_media.name
     }
   }
+}
+
+# -----------------------------------------------------------------------------
+# Family plans: one source package, two functions
+# -----------------------------------------------------------------------------
+
+data "archive_file" "plans_source" {
+  type        = "zip"
+  source_dir  = "${path.module}/../../src/functions/family-plans"
+  output_path = "${path.module}/family-plans-source.zip"
+}
+
+resource "google_storage_bucket_object" "plans_source_zip" {
+  name   = "function-build-sources/family-plans-${data.archive_file.plans_source.output_sha}.zip"
+  bucket = data.google_storage_bucket.uploads_temp.name
+  source = data.archive_file.plans_source.output_path
+}
+
+resource "google_cloudfunctions2_function" "record_purchase" {
+  depends_on = [
+    google_project_iam_member.plans_run_invoker,
+    google_project_iam_member.plans_event_receiver,
+    google_project_iam_member.plans_firestore_user,
+  ]
+
+  name        = "record-purchase"
+  location    = var.region
+  description = "Checks a purchase that the app hands in, and records which family it pays for."
+
+  build_config {
+    runtime     = "python311"
+    entry_point = "record_purchase"
+    source {
+      storage_source {
+        bucket = data.google_storage_bucket.uploads_temp.name
+        object = google_storage_bucket_object.plans_source_zip.name
+      }
+    }
+  }
+
+  service_config {
+    max_instance_count    = 5
+    available_memory      = "256M"
+    timeout_seconds       = 60
+    service_account_email = google_service_account.plans_sa.email
+    environment_variables = {
+      APP_APPLE_ID = var.app_apple_id
+    }
+  }
+
+  event_trigger {
+    trigger_region        = var.firestore_location
+    event_type            = "google.cloud.firestore.document.v1.created"
+    retry_policy          = "RETRY_POLICY_RETRY"
+    service_account_email = google_service_account.plans_sa.email
+
+    event_filters {
+      attribute = "database"
+      value     = "(default)"
+    }
+
+    event_filters {
+      attribute = "document"
+      value     = "purchase_claims/{claimId}"
+      operator  = "match-path-pattern"
+    }
+  }
+}
+
+resource "google_cloudfunctions2_function" "app_store_notification" {
+  depends_on = [google_project_iam_member.plans_firestore_user]
+
+  name        = "app-store-notification"
+  location    = var.region
+  description = "Hears from Apple when a family's subscription renews, ends or is refunded."
+
+  build_config {
+    runtime     = "python311"
+    entry_point = "app_store_notification"
+    source {
+      storage_source {
+        bucket = data.google_storage_bucket.uploads_temp.name
+        object = google_storage_bucket_object.plans_source_zip.name
+      }
+    }
+  }
+
+  service_config {
+    max_instance_count    = 5
+    available_memory      = "256M"
+    timeout_seconds       = 60
+    ingress_settings      = "ALLOW_ALL"
+    service_account_email = google_service_account.plans_sa.email
+    environment_variables = {
+      APP_APPLE_ID = var.app_apple_id
+    }
+  }
+}
+
+# Apple can't sign in to Google, so this one address is open to everybody. The
+# function acts only on messages that carry Apple's signature.
+resource "google_cloud_run_service_iam_member" "app_store_notification_public" {
+  project  = var.project_id
+  location = var.region
+  service  = google_cloudfunctions2_function.app_store_notification.name
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
+output "app_store_notification_url" {
+  description = "Goes into App Store Connect, for production and sandbox notifications."
+  value       = google_cloudfunctions2_function.app_store_notification.url
 }

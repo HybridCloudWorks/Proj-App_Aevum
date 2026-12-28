@@ -41,6 +41,12 @@ protocol ArchiveBackend: AnyObject {
     func invitation(for code: InvitationCode) async throws -> Invitation
     func accept(_ invitation: Invitation, as account: Account) async throws
 
+    // The family plan
+    func plan(of family: Family) -> AsyncThrowingStream<FamilyPlan?, Error>
+    /// Hands over a purchase as Apple signed it, and returns once the server has
+    /// recorded that it pays for this family. Handing it over twice does no harm.
+    func claim(_ signedTransaction: String, for family: Family, by account: Account) async throws
+
     // The tree
     func people(in family: Family) -> AsyncThrowingStream<[Person], Error>
     /// Saves people whose records changed. `new` names the ones to create.

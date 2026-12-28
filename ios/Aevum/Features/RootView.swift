@@ -31,6 +31,13 @@ struct ArchiveView: View {
 
     let session: FamilySession
     @State private var screen = Self.firstScreen
+    @State private var purchases: Purchases
+    @Environment(\.scenePhase) private var scenePhase
+
+    init(session: FamilySession) {
+        self.session = session
+        _purchases = State(initialValue: Purchases(session: session))
+    }
 
     var body: some View {
         TabView(selection: $screen) {
@@ -45,6 +52,12 @@ struct ArchiveView: View {
             }
         }
         .environment(session)
+        .environment(purchases)
+        .task { await purchases.run() }
+        // Something may have been bought, or paid again, while the app was away.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await purchases.refresh() } }
+        }
     }
 
     private static var firstScreen: Screen {

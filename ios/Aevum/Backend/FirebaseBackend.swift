@@ -23,10 +23,12 @@ final class FirebaseBackend: ArchiveBackend {
     private var storage: Storage { Storage.storage() }
 
     /// Longest wait for the server to confirm a write.
-    private let patience: TimeInterval = 15
+    private let patience: TimeInterval
 
     init(emulator: Emulator? = nil) {
         self.emulator = emulator
+        // The first write in a cold simulator on a busy Mac has taken longer than 15.
+        patience = emulator == nil ? 15 : 45
         if let emulator {
             // A project ID that starts with "demo-" can never reach a real project.
             let options = FirebaseOptions(googleAppID: "1:1234567890:ios:abcdef1234567890", gcmSenderID: "1234567890")
@@ -105,6 +107,8 @@ final class FirebaseBackend: ArchiveBackend {
             for family in families where family.ownerID != user.uid {
                 try await leave(family, as: Account(id: user.uid, displayName: ""))
             }
+            let claims = try await claimCollection.whereField("payerId", isEqualTo: user.uid).getDocuments(source: .server)
+            for claim in claims.documents { try await claim.reference.delete() }
             try await store.collection("users").document(user.uid).delete()
 
             // Apple asks apps to revoke their token. A failure here must not
@@ -251,6 +255,7 @@ final class FirebaseBackend: ArchiveBackend {
             "updatedAt": FieldValue.serverTimestamp(),
         ], forDocument: document(family))
         collaborators.documents.forEach { batch.deleteDocument($0.reference) }
+        batch.deleteDocument(entitlement(of: family))
         try await commit(batch, waitForServer: true)
         try await document(family).delete()
     }
@@ -333,6 +338,76 @@ final class FirebaseBackend: ArchiveBackend {
         } catch AevumError.notAllowed {
             throw AevumError.invitationNotValid
         }
+    }
+
+    // MARK: - The family plan
+
+    private var claimCollection: CollectionReference { store.collection("purchase_claims") }
+
+    private func entitlement(of family: Family) -> DocumentReference {
+        store.collection("family_entitlements").document(family.id)
+    }
+
+    func plan(of family: Family) -> AsyncThrowingStream<FamilyPlan?, Error> {
+        let reference = entitlement(of: family)
+        return AsyncThrowingStream { continuation in
+            let listener = reference.addSnapshotListener { snapshot, error in
+                if let error {
+                    continuation.finish(throwing: Self.translate(error))
+                } else if let snapshot {
+                    continuation.yield(Self.familyPlan(snapshot))
+                }
+            }
+            continuation.onTermination = { _ in listener.remove() }
+        }
+    }
+
+    /// The server watches this collection, checks Apple's signature and answers in
+    /// the same document.
+    func claim(_ signedTransaction: String, for family: Family, by account: Account) async throws {
+        let claim = claimCollection.document()
+        let batch = store.batch()
+        batch.setData([
+            "familyId": family.id,
+            "payerId": account.id,
+            "signedTransaction": signedTransaction,
+            "status": "pending",
+            "createdAt": FieldValue.serverTimestamp(),
+        ], forDocument: claim)
+        try await commit(batch, waitForServer: true)
+
+        let answer = try await self.answer(to: claim)
+        try? await claim.delete()
+        switch answer {
+        case "recorded": return
+        case "other_family": throw AevumError.planUsedElsewhere
+        case "not_in_family": throw AevumError.notAllowed
+        default: throw AevumError.purchaseRefused
+        }
+    }
+
+    /// "recorded", or the reason why not. A server that was asleep needs a few seconds.
+    private func answer(to claim: DocumentReference) async throws -> String {
+        let answers = AsyncThrowingStream<String, Error> { continuation in
+            let listener = claim.addSnapshotListener { snapshot, error in
+                if let error {
+                    continuation.finish(throwing: Self.translate(error))
+                    return
+                }
+                let data = snapshot?.data()
+                switch data?["status"] as? String {
+                case "recorded": continuation.yield("recorded")
+                case "refused": continuation.yield(data?["reason"] as? String ?? "")
+                default: break
+                }
+            }
+            continuation.onTermination = { _ in listener.remove() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+                continuation.finish(throwing: AevumError.purchaseNotConfirmed)
+            }
+        }
+        for try await answer in answers { return answer }
+        throw AevumError.purchaseNotConfirmed
     }
 
     // MARK: - The tree
@@ -487,6 +562,15 @@ final class FirebaseBackend: ArchiveBackend {
             ownerName: data["ownerName"] as? String ?? "",
             memberIDs: data["collaboratorIds"] as? [String] ?? []
         )
+    }
+
+    private nonisolated static func familyPlan(_ snapshot: DocumentSnapshot) -> FamilyPlan? {
+        guard
+            let data = snapshot.data(),
+            let expiresAt = data["expiresAt"] as? Timestamp,
+            let payerID = data["payerId"] as? String
+        else { return nil }
+        return FamilyPlan(expiresAt: expiresAt.dateValue(), renews: data["renews"] as? Bool ?? false, payerID: payerID)
     }
 
     private nonisolated static func invitation(_ snapshot: DocumentSnapshot) -> Invitation? {

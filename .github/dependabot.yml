@@ -18,6 +18,15 @@ updates:
       media-cleanup-minor-patch:
         update-types: [minor, patch]
 
+  - package-ecosystem: pip
+    directory: /infrastructure/src/functions/family-plans
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      family-plans-minor-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: terraform
     directory: /infrastructure/data/terraform
     schedule:

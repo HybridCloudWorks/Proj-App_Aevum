@@ -1,4 +1,4 @@
-// Contract coverage target: docs/data-contract.md (v2.0.0)
+// Contract coverage target: docs/data-contract.md (v2.1.0)
 // Invitations, leaving, ownership handover and paid status.
 const fs = require("node:fs");
 const {
@@ -369,6 +369,71 @@ async function main() {
     );
     await assertSucceeds(getDoc(doc(db("viewer"), "family_entitlements", familyId)));
     await assertFails(getDoc(doc(db("stranger"), "family_entitlements", familyId)));
+  });
+
+  await run("only the owner removes a paid plan, along with the archive", async () => {
+    await asServer((server) =>
+      setDoc(doc(server, "family_entitlements", familyId), { plan: "family" }),
+    );
+    const plan = (uid) => doc(db(uid), "family_entitlements", familyId);
+    await assertFails(updateDoc(plan("owner"), { expiresAt: inDays(999) }));
+    await assertFails(deleteDoc(plan("editor")));
+    await assertFails(deleteDoc(plan("stranger")));
+    await assertSucceeds(deleteDoc(plan("owner")));
+  });
+
+  // ---- Handing in a purchase ----------------------------------------------
+  const claim = (uid, overrides = {}) => ({
+    familyId,
+    payerId: uid,
+    signedTransaction: "signed.by.apple",
+    status: "pending",
+    createdAt: serverTimestamp(),
+    ...overrides,
+  });
+  const handIn = (uid, overrides) =>
+    setDoc(doc(db(uid), "purchase_claims", `claim-${uid}`), claim(uid, overrides));
+
+  await run("anyone in the family can pay, and nobody else", async () => {
+    await assertSucceeds(handIn("owner"));
+    await assertSucceeds(handIn("viewer"));
+    await assertFails(handIn("stranger"));
+    await assertFails(handIn("editor", { familyId: otherFamilyId }));
+    await assertFails(handIn("editor", { payerId: "owner" }));
+    await assertFails(
+      setDoc(
+        doc(testEnv.unauthenticatedContext().firestore(), "purchase_claims", "nobody"),
+        claim("nobody"),
+      ),
+    );
+  });
+
+  await run("a purchase can't answer itself or carry anything else", async () => {
+    await assertFails(handIn("owner", { status: "recorded" }));
+    await assertFails(handIn("owner", { plan: "family" }));
+    await assertFails(handIn("owner", { signedTransaction: 1 }));
+    await assertFails(handIn("owner", { signedTransaction: "a".repeat(20001) }));
+    await assertFails(handIn("owner", { createdAt: inDays(-1) }));
+  });
+
+  await run("only the payer sees the answer and clears it away", async () => {
+    await assertSucceeds(handIn("editor"));
+    const handedIn = (uid) => doc(db(uid), "purchase_claims", "claim-editor");
+    await assertFails(updateDoc(handedIn("editor"), { status: "recorded" }));
+    await assertFails(getDoc(handedIn("owner")));
+    await assertFails(deleteDoc(handedIn("owner")));
+    const own = (uid, payer) =>
+      getDocs(query(collection(db(uid), "purchase_claims"), where("payerId", "==", payer)));
+    await assertFails(own("owner", "editor"));
+    await assertSucceeds(own("editor", "editor"));
+    await assertSucceeds(getDoc(handedIn("editor")));
+    await assertSucceeds(deleteDoc(handedIn("editor")));
+  });
+
+  await run("the server's subscription records are closed to everybody", async () => {
+    const record = (uid) => doc(db(uid), "app_store_subscriptions", "1000");
+    await assertFails(getDoc(record("owner")));
+    await assertFails(setDoc(record("owner"), { familyId }));
   });
 
   await testEnv.cleanup();

@@ -4,6 +4,7 @@ import SwiftUI
 struct SharingView: View {
     @Environment(AppModel.self) private var model
     @Environment(FamilySession.self) private var session
+    @Environment(Purchases.self) private var purchases
     @State private var runner = ActionRunner()
     @State private var isInviting = false
     @State private var isRenaming = false
@@ -12,6 +13,8 @@ struct SharingView: View {
     @State private var handingOver: Member?
     @State private var isLeaving = false
     @State private var isDeletingAccount = false
+    @State private var isChoosingPlan = false
+    @State private var isManagingPlan = false
 
     var body: some View {
         NavigationStack {
@@ -50,6 +53,8 @@ struct SharingView: View {
                     }
                 }
 
+                PlanSection(isChoosing: $isChoosingPlan, isManaging: $isManagingPlan)
+
                 Section {
                     Button("Sign out") { Task { await runner.run { try await model.backend.signOut() } } }
                     Button("Delete my account", role: .destructive) { isDeletingAccount = true }
@@ -62,6 +67,13 @@ struct SharingView: View {
         }
         .errorAlert(runner)
         .sheet(isPresented: $isInviting) { InviteView() }
+        .sheet(isPresented: $isChoosingPlan) {
+            // Covers "Restore Purchases" too, which tells nobody that it is done.
+            Task { await purchases.refresh() }
+        } content: {
+            PlanView()
+        }
+        .manageSubscriptionsSheet(isPresented: $isManagingPlan)
         .sheet(isPresented: $isDeletingAccount) {
             DeleteAccountView(ownsSharedArchive: session.isOwner && session.members.count > 1)
         }
@@ -107,7 +119,9 @@ struct SharingView: View {
                 Task { await runner.run { try await session.backend.leave(session.family, as: session.account) } }
             }
         } message: {
-            Text("You'll need a new invitation to come back. What you added stays.")
+            Text(session.isPayer
+                ? "You'll need a new invitation to come back. What you added stays, and you keep paying for this family until you cancel the plan."
+                : "You'll need a new invitation to come back. What you added stays.")
         }
     }
 
