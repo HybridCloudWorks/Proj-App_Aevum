@@ -15,6 +15,7 @@ struct SharingView: View {
     @State private var isDeletingAccount = false
     @State private var isChoosingPlan = false
     @State private var isManagingPlan = false
+    @State private var isExporting = Self.startsExporting
 
     var body: some View {
         NavigationStack {
@@ -56,6 +57,14 @@ struct SharingView: View {
                 SpaceSection()
                 PlanSection(isChoosing: $isChoosingPlan, isManaging: $isManagingPlan)
 
+                if session.canEdit {
+                    Section {
+                        Button("Export everything", systemImage: "square.and.arrow.up") { isExporting = true }
+                    } footer: {
+                        Text("A copy of every photo, the stories and the family tree, in a folder you choose.")
+                    }
+                }
+
                 Section {
                     Button("Sign out") { Task { await runner.run { try await model.backend.signOut() } } }
                     Button("Delete my account", role: .destructive) { isDeletingAccount = true }
@@ -68,6 +77,7 @@ struct SharingView: View {
         }
         .errorAlert(runner)
         .sheet(isPresented: $isInviting) { InviteView() }
+        .sheet(isPresented: $isExporting) { ExportView(session: session) }
         .sheet(isPresented: $isChoosingPlan) {
             // Covers "Restore Purchases" too, which tells nobody that it is done.
             Task { await purchases.refresh() }
@@ -124,6 +134,14 @@ struct SharingView: View {
                 ? "You'll need a new invitation to come back. What you added stays, and you keep paying for this family until you cancel the plan."
                 : "You'll need a new invitation to come back. What you added stays.")
         }
+    }
+
+    private static var startsExporting: Bool {
+        #if DEBUG
+        DemoLaunch.current.screen == "export"
+        #else
+        false
+        #endif
     }
 
     /// The name relatives know the owner by, which Apple may not have given us.

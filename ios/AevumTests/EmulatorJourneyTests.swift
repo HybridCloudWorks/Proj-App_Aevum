@@ -208,6 +208,24 @@ final class EmulatorJourneyTests: XCTestCase {
         _ = try await first("its space is back", in: backend.usedBytes(in: family)) { $0 == StorageAllowance.free }
         try await pretend(family, uses: size)
 
+        step("Elena exports the archive")
+        let session = FamilySession(family: family, account: elena, backend: backend)
+        session.start()
+        await eventually("the archive is loaded", within: 20) {
+            session.hasLoadedPeople && session.photos.count == 1 && session.usedBytes == size
+        }
+        let place = URL.temporaryDirectory.appending(path: "journey-\(Self.run)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: place) }
+        let exporter = ArchiveExporter(session: session)
+        exporter.start(in: place)
+        await eventually("the export is done", within: 40) { exporter.phase == .done }
+        session.stop()
+        XCTAssertEqual(exporter.missing, [])
+        let day = ArchiveSnapshot.day(Date(timeIntervalSince1970: 0))
+        let exported = try XCTUnwrap(exporter.folder)
+            .appending(path: "Photos/\(day.prefix(4))/\(day) With the bees.jpg")
+        XCTAssertEqual(try? Data(contentsOf: exported), image.data, "The copy is the original, byte for byte")
+
         // Theo cannot see anything until he uses the code, and then only look.
         step("Theo joins")
         let theo = try await signIn("theo", to: backend)

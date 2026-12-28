@@ -45,6 +45,7 @@ shoot 4-tree -demo-screen tree
 shoot 5-person -demo-screen person
 shoot 6-photo -demo-screen photo
 shoot 7-sharing -demo-screen sharing
+shoot 11-export -demo-screen export
 setting ui "$device" appearance dark
 shoot 8-tree-dark -demo-screen tree
 setting ui "$device" content_size accessibility-large
