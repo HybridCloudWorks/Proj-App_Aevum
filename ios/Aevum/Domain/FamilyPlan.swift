@@ -25,3 +25,22 @@ struct FamilyPlan: Hashable, Sendable {
         return NSUUID(uuidBytes: bytes) as UUID
     }
 }
+
+/// How much a family can keep, in bytes of original photos. The smaller copies the
+/// server makes don't count.
+///
+/// The server decides, with the same numbers in firestore.rules (`freeBytes` and
+/// `planBytes`). tests/firebase/storage-limits.cjs fails when the two differ.
+enum StorageAllowance {
+    static let free = 1_000_000_000
+    static let withPlan = 25_000_000_000
+
+    static func bytes(with plan: FamilyPlan?) -> Int {
+        plan?.isActive() == true ? withPlan : free
+    }
+
+    /// "412 MB" or "25 GB", the way the Files app writes it.
+    static func text(_ bytes: Int) -> String {
+        Int64(bytes).formatted(.byteCount(style: .file, spellsOutZero: false))
+    }
+}

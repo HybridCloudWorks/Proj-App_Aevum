@@ -97,6 +97,69 @@ final class SessionTests: XCTestCase {
         XCTAssertGreaterThan(picture.size.width, 0)
     }
 
+    func testAFullArchiveTakesPhotosAgainWithThePlan() async throws {
+        let session = try await startFamily()
+        let photo = try smallPhoto()
+        let id = session.family.id
+        backend.usage.value[id] = StorageAllowance.free - photo.data.count
+        await eventually("the numbers arrive") { session.usedBytes > 0 && session.hasLoadedPlan }
+        XCTAssertTrue(session.hasRoom(for: photo), "The last byte may be used")
+        await session.upload(photo)
+        await eventually("it is full") { session.usedBytes == StorageAllowance.free }
+        XCTAssertFalse(session.isOverAllowance)
+
+        await session.upload(photo)
+        XCTAssertEqual(session.uploads.first?.failure, .archiveFull)
+        XCTAssertEqual(session.photos.count, 1)
+
+        backend.plans.value[id] = FamilyPlan(expiresAt: Date(timeIntervalSinceNow: 60), renews: true, payerID: "elena")
+        await eventually("the plan is on") { session.allowance == StorageAllowance.withPlan }
+        await session.retry(try XCTUnwrap(session.uploads.first))
+        await eventually("the photo arrives") { session.photos.count == 2 }
+
+        // When the plan ends everything stays, and deleting gives space back.
+        backend.plans.value[id]?.expiresAt = Date(timeIntervalSinceNow: -60)
+        await eventually("the plan is off") { session.allowance == StorageAllowance.free }
+        XCTAssertTrue(session.isOverAllowance)
+        XCTAssertEqual(session.photos.count, 2)
+        try await session.delete(XCTUnwrap(session.photos.first))
+        await eventually("it is back at the limit") { session.usedBytes == StorageAllowance.free }
+    }
+
+    func testTheServerHasTheLastWordOnSpace() async throws {
+        let session = try await startFamily()
+        // The backend knows it is full before this phone does.
+        session.stop()
+        backend.usage.value[session.family.id] = StorageAllowance.free
+        await session.upload(try smallPhoto())
+        XCTAssertNotNil(session.uploads.first?.failure)
+        XCTAssertTrue(backend.allPhotos.value[session.family.id]?.isEmpty ?? true)
+    }
+
+    func testAnUploadThatWasCutOffGivesItsSpaceBack() async throws {
+        let account = Account(id: "elena", displayName: "Elena")
+        try await backend.createFamily(named: "Marsh", by: account)
+        let family = try XCTUnwrap(backend.allFamilies.value.first)
+        func half(_ id: String, by person: String, minutesAgo: Double) -> Photo {
+            Photo(
+                id: id, addedAt: Date(timeIntervalSinceNow: -minutesAgo * 60), addedBy: person,
+                status: .uploading, bytes: 100
+            )
+        }
+        backend.allPhotos.value[family.id] = [
+            half("mine", by: "elena", minutesAgo: 90),
+            half("on-my-ipad", by: "elena", minutesAgo: 5),
+            half("theos", by: "theo", minutesAgo: 90),
+        ]
+        backend.usage.value[family.id] = 300
+
+        let session = FamilySession(family: family, account: account, backend: backend)
+        session.start()
+        defer { session.stop() }
+        await eventually("the space is back") { session.usedBytes == 200 }
+        XCTAssertEqual(backend.allPhotos.value[family.id]?.map(\.id).sorted(), ["on-my-ipad", "theos"])
+    }
+
     func testInvitationsGiveTheChosenRoleOnce() async throws {
         let owner = try await startFamily()
         let invitation = try await backend.createInvitation(to: owner.family, role: .viewer, by: owner.account)

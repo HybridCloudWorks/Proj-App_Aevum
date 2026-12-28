@@ -23,9 +23,11 @@ final class FamilySession {
     private(set) var invitations: [Invitation] = []
     private(set) var plan: FamilyPlan?
     private(set) var uploads: [Upload] = []
+    private(set) var usedBytes = 0
     private(set) var hasLoadedPeople = false
     private(set) var hasLoadedPhotos = false
     private(set) var hasLoadedPlan = false
+    private(set) var hasLoadedUsage = false
     /// Set when a live update stops, so the screen can say it may be out of date.
     private(set) var problem: AevumError?
 
@@ -72,7 +74,12 @@ final class FamilySession {
             },
             watch({ $0.photos(in: $1) }) { session, photos in
                 session.photos = photos.filter(\.isVisible)
+                if !session.hasLoadedPhotos { session.clearAbandonedUploads(photos) }
                 session.hasLoadedPhotos = true
+            },
+            watch({ $0.usedBytes(in: $1) }) { session, bytes in
+                session.usedBytes = bytes
+                session.hasLoadedUsage = true
             },
             watch({ $0.members(of: $1) }) { session, members in
                 session.collaborators = members
@@ -161,6 +168,29 @@ final class FamilySession {
         person.photoID.flatMap { id in photos.first { $0.id == id } }
     }
 
+    var allowance: Int { StorageAllowance.bytes(with: plan) }
+    var isOverAllowance: Bool { usedBytes > allowance }
+
+    /// While the numbers are on their way, the server is the one to say no.
+    func hasRoom(for image: PreparedImage) -> Bool {
+        guard hasLoadedUsage, hasLoadedPlan else { return true }
+        return usedBytes + image.data.count <= allowance
+    }
+
+    func delete(_ photo: Photo) async throws {
+        try await backend.delete(photo, from: family)
+    }
+
+    /// An app that was closed in the middle of an upload leaves a record nobody can
+    /// see, and it takes up space. Another device may still be busy with a recent one.
+    private func clearAbandonedUploads(_ photos: [Photo]) {
+        let abandoned = photos.filter {
+            $0.status == .uploading && $0.addedBy == account.id && $0.addedAt < Date(timeIntervalSinceNow: -60 * 60)
+        }
+        guard !abandoned.isEmpty else { return }
+        Task { for photo in abandoned { try? await delete(photo) } }
+    }
+
     func upload(_ image: PreparedImage, of personIDs: [String] = []) async {
         let upload = Upload(image: image, personIDs: personIDs)
         uploads.append(upload)
@@ -179,11 +209,14 @@ final class FamilySession {
 
     private func send(_ upload: Upload) async {
         do {
+            guard hasRoom(for: upload.image) else { throw AevumError.archiveFull }
             try await backend.add(upload.image, of: upload.personIDs, to: family, by: account)
             uploads.removeAll { $0.id == upload.id }
         } catch {
             guard let index = uploads.firstIndex(where: { $0.id == upload.id }) else { return }
-            uploads[index].failure = error as? AevumError ?? .unavailable
+            let failure = error as? AevumError ?? .unavailable
+            // A relative can take the last space in the same moment.
+            uploads[index].failure = failure == .notAllowed && !hasRoom(for: upload.image) ? .archiveFull : failure
         }
     }
 }

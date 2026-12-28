@@ -29,6 +29,7 @@ const {
 const {
   initializeTestEnvironment,
 } = require("@firebase/rules-unit-testing");
+const { reservePhoto } = require("./reserve-photo.cjs");
 
 const projectId = process.env.GCLOUD_PROJECT || "demo-aevum";
 const runId = randomUUID();
@@ -129,11 +130,13 @@ async function main() {
     updatedAt: "journey-created",
   });
 
-  await setDoc(mediaRef, {
+  await reservePhoto(owner.firestore, mediaId, {
     familyId,
     createdBy: ownerId,
     uploadedBy: ownerId,
     title: "Golden Memory",
+    fileName: "golden.jpg",
+    bytes: 4,
     description: "",
     tags: [],
     memberIds: [],
@@ -232,11 +235,13 @@ async function main() {
   );
 
   const failedMediaId = "failed-upload-" + runId;
-  await setDoc(doc(owner.firestore, "media_items", failedMediaId), {
+  await reservePhoto(owner.firestore, failedMediaId, {
     familyId,
     createdBy: ownerId,
     uploadedBy: ownerId,
     title: "Failed upload",
+    fileName: "interrupted.jpg",
+    bytes: 3,
     description: "",
     tags: [],
     memberIds: [],
@@ -265,11 +270,13 @@ async function main() {
   );
 
   const malformedMediaId = "malformed-upload-" + runId;
-  await setDoc(doc(owner.firestore, "media_items", malformedMediaId), {
+  await reservePhoto(owner.firestore, malformedMediaId, {
     familyId,
     createdBy: ownerId,
     uploadedBy: ownerId,
     title: "Malformed upload",
+    fileName: "not-image.txt",
+    bytes: 3,
     description: "",
     tags: [],
     memberIds: [],

@@ -34,7 +34,7 @@ jobs:
       - name: Test Firebase rules and Private Beta journey
         run: |
           export NODE_PATH="$(npm root -g)"
-          timeout 300s firebase emulators:exec --only auth,firestore,storage --project demo-aevum "node tests/firebase/security-rules.cjs && node tests/firebase/membership-rules.cjs && node tests/firebase/index-contract.cjs && node tests/firebase/private-beta-journey.cjs"
+          timeout 300s firebase emulators:exec --only auth,firestore,storage --project demo-aevum "node tests/firebase/security-rules.cjs && node tests/firebase/membership-rules.cjs && node tests/firebase/storage-limits.cjs && node tests/firebase/index-contract.cjs && node tests/firebase/private-beta-journey.cjs"
 
   preservation:
     name: Preservation Pipeline
@@ -61,7 +61,9 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Test media cleanup
         working-directory: infrastructure/src/functions/media-cleanup
-        run: python -m unittest discover -s tests -v
+        run: |
+          pip install --requirement requirements.txt
+          python -m unittest discover -s tests -v
 
   # Apple's part is played by certificates made for the test, and the database is
   # Google's emulator. No purchase and no real project is involved.

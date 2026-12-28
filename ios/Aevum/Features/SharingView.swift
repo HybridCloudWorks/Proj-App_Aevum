@@ -53,6 +53,7 @@ struct SharingView: View {
                     }
                 }
 
+                SpaceSection()
                 PlanSection(isChoosing: $isChoosingPlan, isManaging: $isManagingPlan)
 
                 Section {

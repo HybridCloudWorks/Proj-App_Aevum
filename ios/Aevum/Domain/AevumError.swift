@@ -8,6 +8,7 @@ enum AevumError: LocalizedError, Equatable {
     case alreadyInFamily
     case ownsSharedArchive
     case unreadableImage
+    case archiveFull
     case appleSignInFailed
     case accountMismatch
     case purchaseFailed
@@ -30,6 +31,8 @@ enum AevumError: LocalizedError, Equatable {
             "Other people use this archive. Hand it over to one of them first, or delete it for everyone."
         case .unreadableImage:
             "That file couldn't be read as a photo."
+        case .archiveFull:
+            "This archive has no room for that photo."
         case .appleSignInFailed:
             "Sign in with Apple didn't finish. Try again."
         case .accountMismatch:

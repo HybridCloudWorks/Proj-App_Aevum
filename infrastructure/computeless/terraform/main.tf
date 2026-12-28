@@ -327,6 +327,61 @@ resource "google_cloudfunctions2_function" "media_cleanup" {
   }
 }
 
+# A photo's record is what counts against a family's space. When it goes, the files
+# go too, so nobody can keep a photo and get its space back.
+resource "google_cloudfunctions2_function" "media_record_cleanup" {
+  depends_on = [
+    google_project_iam_member.cleanup_run_invoker,
+    google_project_iam_member.cleanup_event_receiver,
+    google_storage_bucket_iam_member.cleanup_media_user,
+    google_storage_bucket_iam_member.cleanup_archive_user,
+  ]
+
+  name        = "media-record-cleanup"
+  location    = var.region
+  description = "Removes every file of a photo after its record is deleted."
+
+  build_config {
+    runtime     = "python311"
+    entry_point = "clean_up_record"
+    source {
+      storage_source {
+        bucket = data.google_storage_bucket.uploads_temp.name
+        object = google_storage_bucket_object.cleanup_source_zip.name
+      }
+    }
+  }
+
+  service_config {
+    max_instance_count    = 5
+    available_memory      = "256M"
+    timeout_seconds       = 120
+    service_account_email = google_service_account.cleanup_sa.email
+    environment_variables = {
+      SOURCE_BUCKET  = data.google_storage_bucket.firebase_media.name
+      ARCHIVE_BUCKET = data.google_storage_bucket.archive.name
+    }
+  }
+
+  event_trigger {
+    trigger_region        = var.firestore_location
+    event_type            = "google.cloud.firestore.document.v1.deleted"
+    retry_policy          = "RETRY_POLICY_RETRY"
+    service_account_email = google_service_account.cleanup_sa.email
+
+    event_filters {
+      attribute = "database"
+      value     = "(default)"
+    }
+
+    event_filters {
+      attribute = "document"
+      value     = "media_items/{mediaId}"
+      operator  = "match-path-pattern"
+    }
+  }
+}
+
 # -----------------------------------------------------------------------------
 # Family plans: one source package, two functions
 # -----------------------------------------------------------------------------

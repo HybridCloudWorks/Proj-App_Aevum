@@ -233,7 +233,7 @@ final class FirebaseBackend: ArchiveBackend {
         let photos = try await store.collection("media_items")
             .whereField("familyId", isEqualTo: family.id)
             .getDocuments(source: .server)
-        for photo in photos.documents.compactMap(Self.photo) { try await delete(photo) }
+        for photo in photos.documents.compactMap(Self.photo) { try await delete(photo, from: family) }
 
         var references: [DocumentReference] = []
         for collection in ["family_members", "albums", "family_invitations"] {
@@ -257,6 +257,9 @@ final class FirebaseBackend: ArchiveBackend {
         collaborators.documents.forEach { batch.deleteDocument($0.reference) }
         batch.deleteDocument(entitlement(of: family))
         try await commit(batch, waitForServer: true)
+        // The rules only let go of a count that is back at zero. Should one ever be
+        // left over, it holds a number and no more, so it stops nobody's deletion.
+        try? await usage(of: family).delete()
         try await document(family).delete()
     }
 
@@ -461,10 +464,38 @@ final class FirebaseBackend: ArchiveBackend {
         )
     }
 
-    /// Reserve the record, upload the file, then mark it uploaded.
+    private func usage(of family: Family) -> DocumentReference {
+        store.collection("family_usage").document(family.id)
+    }
+
+    func usedBytes(in family: Family) -> AsyncThrowingStream<Int, Error> {
+        let reference = usage(of: family)
+        return AsyncThrowingStream { continuation in
+            let listener = reference.addSnapshotListener { snapshot, error in
+                if let error {
+                    continuation.finish(throwing: Self.translate(error))
+                } else if let snapshot {
+                    continuation.yield(snapshot.data()?["bytes"] as? Int ?? 0)
+                }
+            }
+            continuation.onTermination = { _ in listener.remove() }
+        }
+    }
+
+    /// The rules want the count to move in the same batch as the photo it is about.
+    private func count(_ bytes: Int, for photoID: String, in family: Family, with batch: WriteBatch) {
+        batch.setData([
+            "bytes": FieldValue.increment(Int64(bytes)),
+            "mediaId": photoID,
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], forDocument: usage(of: family), merge: true)
+    }
+
+    /// Reserve the record and its space, upload the file, then mark it uploaded.
     func add(_ image: PreparedImage, of personIDs: [String], to family: Family, by account: Account) async throws {
         let record = store.collection("media_items").document()
-        let path = "families/\(family.id)/media/\(record.documentID)/original/photo.\(image.fileExtension)"
+        let fileName = "photo.\(image.fileExtension)"
+        let path = "families/\(family.id)/media/\(record.documentID)/original/\(fileName)"
 
         var reservation: [String: Any] = [
             "familyId": family.id,
@@ -477,12 +508,15 @@ final class FirebaseBackend: ArchiveBackend {
             "status": Photo.Status.uploading.rawValue,
             "aiStatus": "waiting",
             "storage": [String: Any](),
+            "fileName": fileName,
+            "bytes": image.data.count,
             "createdAt": FieldValue.serverTimestamp(),
             "updatedAt": FieldValue.serverTimestamp(),
         ]
         if let takenAt = image.takenAt { reservation["date"] = Timestamp(date: takenAt) }
         let reserve = store.batch()
         reserve.setData(reservation, forDocument: record)
+        count(image.data.count, for: record.documentID, in: family, with: reserve)
         try await commit(reserve, waitForServer: true)
 
         do {
@@ -504,6 +538,7 @@ final class FirebaseBackend: ArchiveBackend {
             try? await storage.reference(withPath: path).delete()
             let undo = store.batch()
             undo.deleteDocument(record)
+            count(-image.data.count, for: record.documentID, in: family, with: undo)
             try? await commit(undo, waitForServer: false)
             throw Self.translate(error)
         }
@@ -523,7 +558,7 @@ final class FirebaseBackend: ArchiveBackend {
 
     /// The original goes first. Its deletion is what tells the server to remove
     /// the smaller copies and the archived ones.
-    func delete(_ photo: Photo) async throws {
+    func delete(_ photo: Photo, from family: Family) async throws {
         try await translatingErrors {
             if let path = photo.originalPath {
                 do {
@@ -534,6 +569,7 @@ final class FirebaseBackend: ArchiveBackend {
             }
             let batch = store.batch()
             batch.deleteDocument(store.collection("media_items").document(photo.id))
+            if photo.bytes > 0 { count(-photo.bytes, for: photo.id, in: family, with: batch) }
             try await commit(batch, waitForServer: true)
         }
     }
@@ -639,6 +675,7 @@ final class FirebaseBackend: ArchiveBackend {
             addedAt: (data["createdAt"] as? Timestamp)?.dateValue() ?? Date(),
             addedBy: addedBy,
             status: status,
+            bytes: data["bytes"] as? Int ?? 0,
             originalPath: storage["originalPath"] as? String,
             displayPath: storage["displayPath"] as? String,
             thumbnailPath: storage["thumbnailPath"] as? String
