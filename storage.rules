@@ -1,4 +1,4 @@
-// Canonical object paths and ownership semantics: docs/data-contract.md (v4.2.0)
+// Canonical object paths and ownership semantics: docs/data-contract.md (v4.3.0)
 //
 // Google lets one decision here read at most two Firestore documents, and refuses
 // the request when it needs a third. The emulator does not. So

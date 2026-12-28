@@ -271,7 +271,7 @@ struct RecordEditor: View {
         if let record {
             let changed = record.changed(to: draft, kind: kind)
             let done = await runner.run {
-                for page in changed { try await session.backend.update(page) }
+                for page in changed { try await session.update(page) }
             }
             if done { dismiss() }
         } else {
@@ -388,6 +388,10 @@ struct RecordView: View {
                     .buttonStyle(.plain)
                 }
             }
+            Divider()
+            Text("Comments").font(.headline)
+            CommentsSection(subject: .item(record.pages[0].id))
+            ReportMenu(target: .item(record.pages[0].id), by: record.pages[0].addedBy)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

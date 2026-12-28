@@ -230,7 +230,7 @@ struct StoryEditor: View {
             story.story = draft.story
             story.personIDs = draft.personIDs
             story.isHidden = draft.isHidden
-            if await runner.run({ try await session.backend.update(story) }) { dismiss() }
+            if await runner.run({ try await session.update(story) }) { dismiss() }
         } else if let sound {
             draft.sound = Sound(seconds: seconds, photoID: photoID)
             guard session.hasRoom(for: sound.count) else {
@@ -279,6 +279,7 @@ struct StoryRow: View {
                         Button("Edit", systemImage: "pencil") { isEditing = true }
                         Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
                     }
+                    ReportButtons(target: .item(story.id), by: story.addedBy)
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)

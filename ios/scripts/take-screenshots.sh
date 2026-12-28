@@ -68,6 +68,7 @@ every_screen() {
   shoot "7-sharing$ending" -demo-screen sharing
   shoot "20-passing-on$ending" -demo-screen passing-on
   shoot "11-export$ending" -demo-screen export
+  shoot "22-news$ending" -demo-screen news
   shoot "16-map$ending" -demo-screen map
   shoot "17-faces$ending" -demo-screen faces
   shoot "18-record$ending" -demo-screen records

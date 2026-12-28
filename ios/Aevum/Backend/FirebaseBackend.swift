@@ -109,6 +109,11 @@ final class FirebaseBackend: ArchiveBackend {
             }
             let claims = try await claimCollection.whereField("payerId", isEqualTo: user.uid).getDocuments(source: .server)
             for claim in claims.documents { try await claim.reference.delete() }
+            for (collection, author) in [("family_comments", "createdBy"), ("family_reports", "reportedBy")] {
+                let mine = try await store.collection(collection).whereField(author, isEqualTo: user.uid).getDocuments(source: .server)
+                for document in mine.documents { try await document.reference.delete() }
+            }
+            for block in try await blocks(of: user.uid).getDocuments(source: .server).documents { try await block.reference.delete() }
             try await store.collection("users").document(user.uid).delete()
 
             // Apple asks apps to revoke their token. A failure here must not
@@ -237,7 +242,7 @@ final class FirebaseBackend: ArchiveBackend {
         for photo in photos.documents.compactMap(Self.photo) { try await delete(photo, from: family) }
 
         var references: [DocumentReference] = []
-        for collection in ["family_members", "albums", "family_invitations"] {
+        for collection in ["family_members", "albums", "family_invitations", "family_comments", "family_reports"] {
             references += try await store.collection(collection)
                 .whereField("familyId", isEqualTo: family.id)
                 .getDocuments(source: .server)
@@ -263,6 +268,138 @@ final class FirebaseBackend: ArchiveBackend {
         // left over, it holds a number and no more, so it stops nobody's deletion.
         try? await usage(of: family).delete()
         try await document(family).delete()
+    }
+
+    // MARK: - Comments, reports and blocking
+
+    private var commentCollection: CollectionReference { store.collection("family_comments") }
+    private var reportCollection: CollectionReference { store.collection("family_reports") }
+
+    private func blocks(of account: Account.ID) -> CollectionReference {
+        store.collection("users").document(account).collection("blocked")
+    }
+
+    func comments(in family: Family, for account: Account) -> AsyncThrowingStream<[Comment], Error> {
+        listen(visible(commentCollection, in: family, to: account)) { snapshot in
+            let data = snapshot.data(with: .estimate)
+            guard
+                let text = data["text"] as? String,
+                let author = data["createdBy"] as? String,
+                let id = data["aboutId"] as? String,
+                let addedAt = data["createdAt"] as? Timestamp
+            else { return nil }
+            return Comment(
+                id: snapshot.documentID,
+                subject: data["aboutKind"] as? String == "person" ? .person(id) : .item(id),
+                text: text, authorID: author, addedAt: addedAt.dateValue(), isHidden: data["hidden"] as? Bool ?? true
+            )
+        }
+    }
+
+    func add(_ comment: Comment, in family: Family) async throws {
+        let (kind, id) = switch comment.subject {
+        case let .item(id): ("item", id)
+        case let .person(id): ("person", id)
+        }
+        let batch = store.batch()
+        batch.setData([
+            "familyId": family.id,
+            "aboutKind": kind,
+            "aboutId": id,
+            "text": comment.text,
+            "hidden": comment.isHidden,
+            "createdBy": comment.authorID,
+            "createdAt": FieldValue.serverTimestamp(),
+        ], forDocument: commentCollection.document(comment.id))
+        try await commit(batch, waitForServer: true)
+    }
+
+    func delete(_ comment: Comment) async throws {
+        let batch = store.batch()
+        batch.deleteDocument(commentCollection.document(comment.id))
+        try await commit(batch, waitForServer: true)
+    }
+
+    func hide(_ comments: [Comment], _ hidden: Bool) async throws {
+        for start in stride(from: 0, to: comments.count, by: 400) {
+            let batch = store.batch()
+            for comment in comments[start..<min(start + 400, comments.count)] {
+                batch.updateData(["hidden": hidden], forDocument: commentCollection.document(comment.id))
+            }
+            try await commit(batch, waitForServer: true)
+        }
+    }
+
+    func reports(in family: Family) -> AsyncThrowingStream<[Report], Error> {
+        listen(reportCollection.whereField("familyId", isEqualTo: family.id)) { snapshot in
+            let data = snapshot.data(with: .estimate)
+            guard
+                let id = data["targetId"] as? String,
+                let reason = (data["reason"] as? String).flatMap(Report.Reason.init(rawValue:)),
+                let reporter = data["reportedBy"] as? String,
+                let addedAt = data["createdAt"] as? Timestamp
+            else { return nil }
+            let target: Report.Target = switch data["kind"] as? String {
+            case "person": .person(id)
+            case "comment": .comment(id)
+            default: .item(id)
+            }
+            return Report(
+                id: snapshot.documentID, target: target, reason: reason, note: data["note"] as? String ?? "",
+                reporterID: reporter, addedAt: addedAt.dateValue()
+            )
+        }
+    }
+
+    func send(_ report: Report, in family: Family) async throws {
+        let (kind, id) = switch report.target {
+        case let .item(id): ("item", id)
+        case let .person(id): ("person", id)
+        case let .comment(id): ("comment", id)
+        }
+        let batch = store.batch()
+        batch.setData([
+            "familyId": family.id,
+            "kind": kind,
+            "targetId": id,
+            "reason": report.reason.rawValue,
+            "note": report.note,
+            "reportedBy": report.reporterID,
+            "createdAt": FieldValue.serverTimestamp(),
+        ], forDocument: reportCollection.document(report.id))
+        try await commit(batch, waitForServer: true)
+    }
+
+    func settle(_ report: Report) async throws {
+        let batch = store.batch()
+        batch.deleteDocument(reportCollection.document(report.id))
+        try await commit(batch, waitForServer: true)
+    }
+
+    func blocked(by account: Account) -> AsyncThrowingStream<Set<Account.ID>, Error> {
+        let collection = blocks(of: account.id)
+        return AsyncThrowingStream { continuation in
+            let listener = collection.addSnapshotListener { snapshot, error in
+                if let error {
+                    continuation.finish(throwing: Self.translate(error))
+                } else if let snapshot {
+                    continuation.yield(Set(snapshot.documents.map(\.documentID)))
+                }
+            }
+            continuation.onTermination = { _ in listener.remove() }
+        }
+    }
+
+    func block(_ member: Account.ID, by account: Account) async throws {
+        let batch = store.batch()
+        batch.setData(["createdAt": FieldValue.serverTimestamp()], forDocument: blocks(of: account.id).document(member))
+        try await commit(batch, waitForServer: true)
+    }
+
+    func unblock(_ member: Account.ID, by account: Account) async throws {
+        let batch = store.batch()
+        batch.deleteDocument(blocks(of: account.id).document(member))
+        try await commit(batch, waitForServer: true)
     }
 
     // MARK: - Passing it on

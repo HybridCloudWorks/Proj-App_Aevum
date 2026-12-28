@@ -121,6 +121,10 @@ struct PhotoView: View {
                 }
             }
 
+            Divider()
+            Text("Comments").font(.headline)
+            CommentsSection(subject: .item(photo.id))
+
             let people = photo.personIDs.compactMap { session.graph[$0] }
             if !people.isEmpty {
                 Divider()
@@ -137,6 +141,7 @@ struct PhotoView: View {
                     .buttonStyle(.plain)
                 }
             }
+            ReportMenu(target: .item(photo.id), by: photo.addedBy)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal)

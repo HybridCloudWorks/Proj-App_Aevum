@@ -12,6 +12,8 @@ relatives its owner invites. The server is the Firebase project described in
 - One search across people, stories, captions, months and years
 - A family tree with parents, partners, children, brothers and sisters, dates that may be incomplete,
   and stories
+- Comments on photos, records, stories and people, and a page with what relatives added lately
+- Reporting: anybody can report something to the owner, and block a relative so that nothing they add shows
 - Repair: brings back faded, dusty or soft photos on the device, as a second copy. The original never changes
 - Stories written on the device by Apple Intelligence from what the archive knows about somebody. Each sentence has
   to rest on those facts, a relative checks it, and what the family wrote stays

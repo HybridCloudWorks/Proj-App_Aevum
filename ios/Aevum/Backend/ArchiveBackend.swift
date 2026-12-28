@@ -56,6 +56,19 @@ protocol ArchiveBackend: AnyObject {
     func ask(for family: Family, _ wants: Bool) async throws
     func takeOver(_ family: Family, by account: Account) async throws
 
+    // Comments, reports and blocking
+    func comments(in family: Family, for account: Account) -> AsyncThrowingStream<[Comment], Error>
+    func add(_ comment: Comment, in family: Family) async throws
+    func delete(_ comment: Comment) async throws
+    func hide(_ comments: [Comment], _ hidden: Bool) async throws
+    /// For the owner only.
+    func reports(in family: Family) -> AsyncThrowingStream<[Report], Error>
+    func send(_ report: Report, in family: Family) async throws
+    func settle(_ report: Report) async throws
+    func blocked(by account: Account) -> AsyncThrowingStream<Set<Account.ID>, Error>
+    func block(_ member: Account.ID, by account: Account) async throws
+    func unblock(_ member: Account.ID, by account: Account) async throws
+
     // The tree
     /// The server refuses a relative who asks for everything, hidden people included.
     func people(in family: Family, for account: Account) -> AsyncThrowingStream<[Person], Error>

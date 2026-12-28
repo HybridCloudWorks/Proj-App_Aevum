@@ -1,4 +1,4 @@
-// Contract coverage target: docs/data-contract.md (v3.0.0)
+// Contract coverage target: docs/data-contract.md (v4.3.0)
 // Invitations, leaving, ownership handover and paid status.
 const fs = require("node:fs");
 const {
@@ -337,6 +337,120 @@ async function main() {
     await assertFails(handOver("owner", "viewer", { keepNewOwnerRole: true }));
     await assertFails(handOver("owner", "viewer", { dropOldOwner: true }));
     await assertFails(handOver("owner", "viewer", { family: { createdBy: "viewer" } }));
+  });
+
+  // ---- Comments, reports and blocking --------------------------------------
+  const seedContent = (hidden = false) =>
+    asServer(async (server) => {
+      const content = { familyId, hidden, createdBy: "owner", createdAt: inDays(-1) };
+      await setDoc(doc(server, "media_items", "photo"), content);
+      await setDoc(doc(server, "family_members", "person"), content);
+      await setDoc(doc(server, "media_items", "theirs"), { ...content, familyId: otherFamilyId });
+    });
+  const comment = (uid, changes = {}) => ({
+    familyId, aboutKind: "item", aboutId: "photo", text: "That was a warm day", hidden: false,
+    createdBy: uid, createdAt: serverTimestamp(), ...changes,
+  });
+  const say = (uid, changes, id = `${uid}-says`) =>
+    setDoc(doc(db(uid), "family_comments", id), comment(uid, changes));
+
+  await run("everybody in the family can comment, in their own name", async () => {
+    await seedContent();
+    for (const uid of ["owner", "editor", "viewer"]) await assertSucceeds(say(uid));
+    await assertSucceeds(say("viewer", { aboutKind: "person", aboutId: "person" }, "about-person"));
+    await assertFails(say("stranger"));
+    await assertFails(say("viewer", { createdBy: "editor" }, "x"));
+    await assertFails(say("viewer", { text: "" }, "x"));
+    await assertFails(say("viewer", { text: "x".repeat(2001) }, "x"));
+    await assertFails(say("viewer", { createdAt: inDays(-1) }, "x"));
+    await assertFails(say("viewer", { aboutId: "nothing" }, "x"));
+    await assertFails(say("viewer", { aboutId: "theirs" }, "x"));
+    await assertFails(say("viewer", { hidden: true }, "x"));
+    await assertFails(say("viewer", { author: "Owner" }, "x"));
+    await assertFails(updateDoc(doc(db("viewer"), "family_comments", "viewer-says"), { text: "Other" }));
+    const list = (uid, ...only) =>
+      getDocs(query(collection(db(uid), "family_comments"), where("familyId", "==", familyId), ...only));
+    await assertSucceeds(list("owner"));
+    await assertSucceeds(list("viewer", where("hidden", "==", false)));
+    await assertFails(list("viewer"));
+    await assertFails(list("stranger", where("hidden", "==", false)));
+  });
+
+  await run("a comment goes with its author, the owner or its subject", async () => {
+    await seedContent();
+    await assertSucceeds(say("viewer"));
+    await assertSucceeds(say("editor"));
+    const at = (uid, id) => doc(db(uid), "family_comments", id);
+    await assertFails(deleteDoc(at("viewer", "editor-says")));
+    await assertFails(deleteDoc(at("editor", "viewer-says")));
+    await assertSucceeds(deleteDoc(at("viewer", "viewer-says")));
+    await assertSucceeds(deleteDoc(at("owner", "editor-says")));
+    await assertSucceeds(say("viewer"));
+    // Deleting an account starts with everything that person said, in any family.
+    const mine = await assertSucceeds(getDocs(query(
+      collection(db("viewer"), "family_comments"), where("createdBy", "==", "viewer"),
+    )));
+    if (mine.size !== 1) throw new Error("The comment wasn't found");
+    await asServer((server) => deleteDoc(doc(server, "media_items", "photo")));
+    await assertFails(deleteDoc(at("stranger", "viewer-says")));
+    await assertSucceeds(deleteDoc(at("editor", "viewer-says")));
+  });
+
+  await run("a comment is as hidden as what it is about", async () => {
+    await seedContent();
+    await assertSucceeds(say("editor"));
+    const at = (uid) => doc(db(uid), "family_comments", "editor-says");
+    await assertFails(updateDoc(at("editor"), { hidden: true }));
+    await assertFails(updateDoc(at("owner"), { text: "Changed" }));
+    await assertSucceeds(updateDoc(at("owner"), { hidden: true }));
+    await assertFails(getDoc(at("viewer")));
+    await assertSucceeds(getDoc(at("owner")));
+    await seedContent(true);
+    await assertFails(say("viewer"));
+    await assertFails(say("viewer", { hidden: true }));
+    await assertFails(say("owner"));
+    await assertSucceeds(say("owner", { hidden: true }));
+  });
+
+  await run("a report reaches the owner and nobody else", async () => {
+    const report = (uid, changes = {}, id = uid) =>
+      setDoc(doc(db(uid), "family_reports", id), {
+        familyId, kind: "comment", targetId: "c", reason: "hurtful", note: "", reportedBy: uid,
+        createdAt: serverTimestamp(), ...changes,
+      });
+    await assertSucceeds(report("viewer"));
+    await assertFails(report("stranger"));
+    await assertFails(report("viewer", { reportedBy: "editor" }, "x"));
+    await assertFails(report("viewer", { reason: "boring" }, "x"));
+    await assertFails(report("viewer", { note: "x".repeat(501) }, "x"));
+    const at = (uid) => doc(db(uid), "family_reports", "viewer");
+    await assertFails(getDoc(at("editor")));
+    await assertFails(getDoc(at("stranger")));
+    await assertFails(updateDoc(at("viewer"), { reason: "other" }));
+    await assertFails(deleteDoc(at("editor")));
+    await assertSucceeds(getDoc(at("viewer")));
+    await assertSucceeds(getDocs(query(
+      collection(db("owner"), "family_reports"), where("familyId", "==", familyId),
+    )));
+    await assertFails(getDocs(query(
+      collection(db("editor"), "family_reports"), where("familyId", "==", familyId),
+    )));
+    await assertSucceeds(getDocs(query(
+      collection(db("viewer"), "family_reports"), where("reportedBy", "==", "viewer"),
+    )));
+    await assertSucceeds(deleteDoc(at("owner")));
+  });
+
+  await run("whom somebody blocks is theirs to know", async () => {
+    const at = (uid, of, member = "editor") => doc(db(uid), "users", of, "blocked", member);
+    const when = { createdAt: serverTimestamp() };
+    await assertSucceeds(setDoc(at("viewer", "viewer"), when));
+    await assertFails(setDoc(at("viewer", "editor"), when));
+    await assertFails(setDoc(at("viewer", "viewer", "viewer"), when));
+    await assertFails(getDoc(at("editor", "viewer")));
+    await assertFails(getDoc(at("owner", "viewer")));
+    await assertSucceeds(getDocs(collection(db("viewer"), "users", "viewer", "blocked")));
+    await assertSucceeds(deleteDoc(at("viewer", "viewer")));
   });
 
   // ---- Passing the archive on after a long silence -------------------------

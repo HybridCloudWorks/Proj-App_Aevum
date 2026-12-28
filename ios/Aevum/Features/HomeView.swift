@@ -7,6 +7,7 @@ enum ArchiveItem: Hashable {
     case person(Person.ID)
     case photo(Photo.ID)
     case map
+    case news
 }
 
 extension View {
@@ -16,6 +17,7 @@ extension View {
             case let .person(id): PersonView(personID: id)
             case let .photo(id): PhotoView(photoID: id)
             case .map: FamilyMapView()
+            case .news: NewsView()
             }
         }
     }
@@ -32,13 +34,14 @@ struct HomeView: View {
     @State private var today = Date()
     /// Large text needs a taller picture to stand on.
     @ScaledMetric(relativeTo: .title2) private var textScale = 1.0
+    @State private var path = Self.firstPath
     @State private var picked: [PhotosPickerItem] = []
     @State private var isAddingPerson = false
     @State private var isNamingFaces = false
     @State private var isRecording = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     if let problem = session.problem { ProblemBanner(problem: problem) }
@@ -48,6 +51,7 @@ struct HomeView: View {
                         HStack(alignment: .top, spacing: 20) {
                             memory(height: 420).frame(maxWidth: .infinity)
                             VStack(spacing: 20) {
+                                NewsCard()
                                 familyCard
                                 mapCard
                                 facesCard
@@ -57,6 +61,7 @@ struct HomeView: View {
                         }
                     } else {
                         memory(height: 300)
+                        NewsCard()
                         familyCard
                         mapCard
                         facesCard
@@ -77,6 +82,13 @@ struct HomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             today = Date()
         }
+    }
+
+    private static var firstPath: [ArchiveItem] {
+        #if DEBUG
+        if DemoLaunch.current.screen == "news" { return [.news] }
+        #endif
+        return []
     }
 
     // MARK: A memory
