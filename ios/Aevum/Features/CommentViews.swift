@@ -200,11 +200,10 @@ struct ReportsSection: View {
             Section {
                 ForEach(session.reports) { report in row(report) }
             } header: {
-                Text("Reported")
+                Text("Reported").errorAlert(runner)
             } footer: {
                 Text("Nobody but you sees what was reported, and by whom.")
             }
-            .errorAlert(runner)
         }
     }
 
@@ -242,7 +241,7 @@ struct BlockedSection: View {
     var body: some View {
         let blocked = session.members.filter { session.blocked.contains($0.id) }
         if !blocked.isEmpty {
-            Section("Blocked by you") {
+            Section {
                 ForEach(blocked) { member in
                     LabeledContent(member.name.isEmpty ? "A relative" : member.name) {
                         Button("Unblock") {
@@ -251,8 +250,9 @@ struct BlockedSection: View {
                         .buttonStyle(.borderless)
                     }
                 }
+            } header: {
+                Text("Blocked by you").errorAlert(runner)
             }
-            .errorAlert(runner)
         }
     }
 }
