@@ -5,12 +5,18 @@ import Vision
 /// nothing is sent anywhere.
 enum FaceFinder {
     static func faces(in image: CGImage) async -> [CGRect] {
+        #if os(visionOS) && targetEnvironment(simulator)
+        // The Vision Pro simulator (27.2) lacks a file of Apple's face model and crashes
+        // inside it, so here somebody marks each face by hand.
+        return []
+        #else
         guard let found = try? await DetectFaceRectanglesRequest().perform(on: image) else { return [] }
         // Vision counts from the bottom and screens count from the top.
         return found.map(\.boundingBox.cgRect).map {
             CGRect(x: $0.minX, y: 1 - $0.maxY, width: $0.width, height: $0.height)
         }
         .sorted { $0.minX < $1.minX }
+        #endif
     }
 }
 
