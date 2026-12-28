@@ -256,6 +256,16 @@ final class EmulatorJourneyTests: XCTestCase {
             .appending(path: "Photos/\(day.prefix(4))/\(day) With the bees.jpg")
         XCTAssertEqual(try? Data(contentsOf: exported), image.data, "The copy is the original, byte for byte")
 
+        step("Elena keeps somebody to herself")
+        var secret = Person(name: "Somebody Elena doesn't talk about")
+        try await backend.save([secret], new: [secret.id], in: family, by: elena)
+        secret.isHidden = true
+        let secretID = secret.id
+        try await backend.hide(secret, with: [], in: family)
+        _ = try await first("she still sees them", in: backend.people(in: family, for: elena)) {
+            $0.contains { $0.isHidden }
+        }
+
         // Theo cannot see anything until he uses the code, and then only look.
         step("Theo joins")
         let theo = try await signIn("theo", to: backend)
@@ -286,6 +296,12 @@ final class EmulatorJourneyTests: XCTestCase {
         XCTAssertEqual(members, [Member(id: theo.id, name: "theo", role: .viewer)])
         let shared = try await first("Elena's plan covers Theo", in: backend.plan(of: family)) { $0 != nil }
         XCTAssertEqual(shared?.payerID, elena.id)
+        let known = try await first("the tree", in: backend.people(in: family, for: theo)) { !$0.isEmpty }
+        XCTAssertFalse(known.contains { $0.id == secretID }, "The server keeps them back")
+        await assertRefused(.notAllowed, "asking for everybody, hidden people included") {
+            let pretending = Account(id: elena.id, displayName: "")
+            for try await _ in backend.people(in: family, for: pretending) { return }
+        }
         let seen = try await backend.imageData(at: XCTUnwrap(photo.originalPath))
         XCTAssertEqual(seen, image.data)
         await assertRefused(.notAllowed, "a viewer adding a photo") {
@@ -321,6 +337,9 @@ final class EmulatorJourneyTests: XCTestCase {
         family = try await first("Theo owns it", in: backend.families(for: owner)) { $0.first?.memberIDs.count == 1 }[0]
         XCTAssertEqual(family.ownerID, theo.id)
         XCTAssertEqual(family.ownerName, "theo")
+        _ = try await first("he sees who Elena hid", in: backend.people(in: family, for: owner)) {
+            $0.contains { $0.id == secretID }
+        }
         let kept = try await first("the photo is still there", in: backend.photos(in: family, for: owner)) { !$0.isEmpty }
         XCTAssertEqual(kept.first?.caption, "With the bees")
 

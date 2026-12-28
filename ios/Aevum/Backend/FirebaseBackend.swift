@@ -795,8 +795,8 @@ final class FirebaseBackend: ArchiveBackend {
         _ batch: WriteBatch, about photoID: Photo.ID, in family: Family, isDone: ([String: Any]?) -> Bool
     ) async throws {
         do { try await commit(batch, waitForServer: true) } catch AevumError.notAllowed {
-            let found = try? await store.collection("media_items")
-                .whereField("familyId", isEqualTo: family.id)
+            let me = Account(id: auth.currentUser?.uid ?? "", displayName: "")
+            let found = try? await visible(store.collection("media_items"), in: family, to: me)
                 // As a range, because the rules refuse to say that one document is missing.
                 .order(by: FieldPath.documentID()).start(at: [photoID]).end(at: [photoID])
                 .getDocuments(source: .server)
