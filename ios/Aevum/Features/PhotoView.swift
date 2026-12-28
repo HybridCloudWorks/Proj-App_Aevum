@@ -63,6 +63,9 @@ struct PhotoView: View {
             Text(photo.takenAt.map { $0.formatted(date: .long, time: .omitted) } ?? "Date unknown")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            if let place = photo.place {
+                Label(place.name, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(.secondary)
+            }
             if !photo.story.isEmpty { Text(photo.story) }
 
             let people = photo.personIDs.compactMap { session.graph[$0] }
@@ -141,6 +144,9 @@ private struct PhotoEditor: View {
     @Environment(FamilySession.self) private var session
     @Environment(\.dismiss) private var dismiss
     @State private var runner = ActionRunner()
+    @Environment(ImageStore.self) private var images
+    /// A phone writes down where it was. That is only used when somebody says so.
+    @State private var placeInFile: Place?
 
     var body: some View {
         NavigationStack {
@@ -162,6 +168,14 @@ private struct PhotoEditor: View {
                             displayedComponents: .date
                         )
                     }
+                }
+                Section {
+                    PlaceRow(title: "Place", place: $photo.place)
+                    if let taken = placeInFile, taken != photo.place {
+                        Button("Use where the photo was taken", systemImage: "location") { photo.place = taken }
+                    }
+                } footer: {
+                    if let taken = placeInFile, taken != photo.place { Text("The file says \(taken.name).") }
                 }
                 Section("In this photo") {
                     if session.people.isEmpty {
@@ -189,6 +203,10 @@ private struct PhotoEditor: View {
                 }
             }
             .navigationTitle("Edit photo")
+            .task {
+                guard placeInFile == nil, let path = photo.originalPath, let data = try? await images.data(at: path) else { return }
+                placeInFile = await PlaceFinder.place(inPhoto: data)
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }

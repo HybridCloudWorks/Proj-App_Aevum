@@ -9,6 +9,7 @@ struct PersonView: View {
     @State private var editor: PersonEditor.Purpose?
     @State private var linking: FamilyGraph.Relation?
     @State private var isConfirmingDelete = false
+    @State private var editedEvent: LifeEvent?
 
     private var person: Person? { session.graph[personID] }
 
@@ -42,6 +43,8 @@ struct PersonView: View {
                 Section("Story") { Text(person.biography) }
             }
 
+            life(of: person)
+
             relatives("Parents", session.graph.parents(of: person), .parent, of: person)
             relatives("Partner", session.graph.partners(of: person), .partner, of: person)
             relatives("Children", session.graph.children(of: person), .child, of: person)
@@ -49,6 +52,7 @@ struct PersonView: View {
 
             if session.canEdit {
                 Section {
+                    Button("Add an event", systemImage: "calendar.badge.plus") { editedEvent = LifeEvent() }
                     Menu("Add a relative", systemImage: "person.badge.plus") {
                         ForEach(FamilyGraph.Relation.allCases) { relation in
                             Button(relation.title) { editor = .relative(relation, of: person.id) }
@@ -98,6 +102,7 @@ struct PersonView: View {
             }
         }
         .sheet(item: $editor) { PersonEditor(purpose: $0) }
+        .sheet(item: $editedEvent) { EventEditor(personID: person.id, event: $0) }
         .sheet(item: $linking) { relation in LinkPicker(person: person, relation: relation) }
         .confirmationDialog(
             "Remove \(person.name) from the tree?",
@@ -125,6 +130,29 @@ struct PersonView: View {
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func life(of person: Person) -> some View {
+        let moments = session.graph.life(of: person)
+        let stops = FamilyMap(session.graph, session.photos, of: person.id).stops
+        // A birthday alone is at the top already.
+        if moments.contains(where: { $0.place != nil || ($0.kind != .birth && $0.kind != .death) }) || !stops.isEmpty {
+            Section("Life") {
+                ForEach(moments) { moment in
+                    if case let .event(id) = moment.kind, session.canEdit {
+                        Button { editedEvent = person.events.first { $0.id == id } } label: { MomentRow(moment: moment) }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Edits this event")
+                    } else {
+                        MomentRow(moment: moment)
+                    }
+                }
+                if !stops.isEmpty {
+                    NavigationLink { FamilyMapView(personID: person.id) } label: { Label("Show on a map", systemImage: "map") }
+                }
+            }
+        }
     }
 
     @ViewBuilder

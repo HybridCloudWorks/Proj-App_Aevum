@@ -553,6 +553,7 @@ final class FirebaseBackend: ArchiveBackend {
             "description": photo.story,
             "memberIds": photo.personIDs,
             "date": Self.orNull(photo.takenAt.map { Timestamp(date: $0) }),
+            "place": Self.orNull(Self.fields(of: photo.place)),
             "updatedAt": FieldValue.serverTimestamp(),
         ], forDocument: store.collection("media_items").document(photo.id))
         try await commit(batch, waitForServer: false)
@@ -639,6 +640,14 @@ final class FirebaseBackend: ArchiveBackend {
         person.death = (data["deathDate"] as? String).flatMap { PartialDate($0) }
         person.isDeceased = data["isDeceased"] as? Bool ?? false
         person.biography = data["biography"] as? String ?? ""
+        person.birthPlace = place(data["birthPlace"])
+        person.deathPlace = place(data["deathPlace"])
+        person.events = (data["events"] as? [[String: Any]] ?? []).compactMap { event in
+            guard let id = event["id"] as? String, let title = event["title"] as? String else { return nil }
+            return LifeEvent(
+                id: id, title: title, date: (event["date"] as? String).flatMap { PartialDate($0) }, place: place(event["place"])
+            )
+        }
         person.parentIDs = data["parentIds"] as? [String] ?? []
         person.spouseIDs = data["spouseIds"] as? [String] ?? []
         person.photoID = data["photoMediaId"] as? String
@@ -652,11 +661,28 @@ final class FirebaseBackend: ArchiveBackend {
             "deathDate": orNull(person.death?.storageText),
             "isDeceased": person.hasDied,
             "biography": person.biography,
+            "birthPlace": orNull(fields(of: person.birthPlace)),
+            "deathPlace": orNull(fields(of: person.deathPlace)),
+            "events": person.events.map { event in
+                [
+                    "id": event.id, "title": event.title,
+                    "date": orNull(event.date?.storageText), "place": orNull(fields(of: event.place)),
+                ] as [String: Any]
+            },
             "parentIds": person.parentIDs,
             "spouseIds": person.spouseIDs,
             "photoMediaId": orNull(person.photoID),
             "updatedAt": FieldValue.serverTimestamp(),
         ]
+    }
+
+    private nonisolated static func place(_ value: Any?) -> Place? {
+        guard let value = value as? [String: Any], let name = value["name"] as? String else { return nil }
+        return Place(name: name, latitude: value["latitude"] as? Double, longitude: value["longitude"] as? Double)
+    }
+
+    private nonisolated static func fields(of place: Place?) -> [String: Any]? {
+        place.map { ["name": $0.name, "latitude": orNull($0.latitude), "longitude": orNull($0.longitude)] }
     }
 
     private nonisolated static func orNull(_ value: Any?) -> Any { value ?? NSNull() }
@@ -674,6 +700,7 @@ final class FirebaseBackend: ArchiveBackend {
             story: data["description"] as? String ?? "",
             personIDs: data["memberIds"] as? [String] ?? [],
             takenAt: (data["date"] as? Timestamp)?.dateValue(),
+            place: place(data["place"]),
             addedAt: (data["createdAt"] as? Timestamp)?.dateValue() ?? Date(),
             addedBy: addedBy,
             status: status,

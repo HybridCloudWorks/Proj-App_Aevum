@@ -318,7 +318,7 @@ final class DemoBackend: ArchiveBackend {
             person.photoID = photo
             return person
         }
-        allPeople.value = [family.id: [
+        var people = [
             person("arthur", "Arthur Marsh", "1928-03-14", "2009", partner: "ines",
                    story: "Kept bees behind the house and wrote down the weather every morning for forty years.", photo: "photo-1"),
             person("ines", "Ines Marsh", "1931", "2015-11-02", partner: "arthur", photo: "photo-2"),
@@ -332,7 +332,32 @@ final class DemoBackend: ArchiveBackend {
             person("sam", "Sam Okoye", "1983", partner: "elena"),
             person("noor", "Noor Marsh Okoye", "2014", parents: ["elena", "sam"]),
             person("ivo", "Ivo Marsh Okoye", "2017-12", parents: ["elena", "sam"]),
-        ]]
+        ]
+        let whitby = Place(name: "Whitby, North Yorkshire, England", latitude: 54.486, longitude: -0.613)
+        let cadiz = Place(name: "Cádiz, Spain", latitude: 36.529, longitude: -6.292)
+        let hull = Place(name: "Hull, East Yorkshire, England", latitude: 53.744, longitude: -0.333)
+        let lagos = Place(name: "Lagos, Nigeria", latitude: 6.455, longitude: 3.394)
+        func change(_ id: String, _ edit: (inout Person) -> Void) {
+            if let index = people.firstIndex(where: { $0.id == id }) { edit(&people[index]) }
+        }
+        change("arthur") { $0.birthPlace = whitby }
+        change("ines") {
+            $0.birthPlace = cadiz
+            $0.deathPlace = hull
+            $0.events = [
+                LifeEvent(id: "ines-1", title: "Took the train north", date: PartialDate("1951-09"), place: cadiz),
+                LifeEvent(id: "ines-2", title: "Married Arthur", date: PartialDate("1954-05-22"), place: whitby),
+            ]
+        }
+        change("david") {
+            $0.birthPlace = whitby
+            $0.events = [
+                LifeEvent(id: "david-1", title: "Started at the shipyard", date: PartialDate("1974"), place: hull),
+                LifeEvent(id: "david-2", title: "Won the village bicycle race"),
+            ]
+        }
+        change("sam") { $0.birthPlace = lagos }
+        allPeople.value = [family.id: people]
 
         let samples: [(caption: String, people: [String], year: Int, month: Int, hue: CGFloat, symbol: String)] = [
             ("Arthur with the bees", ["arthur"], 1962, 6, 0.12, "leaf.fill"),
@@ -355,6 +380,7 @@ final class DemoBackend: ArchiveBackend {
                 caption: sample.caption,
                 personIDs: sample.people,
                 takenAt: Calendar.current.date(from: DateComponents(year: sample.year, month: sample.month, day: 12)),
+                place: [0: whitby, 1: cadiz, 3: hull][index],
                 addedAt: Date(timeIntervalSinceNow: Double(-index) * 3600),
                 addedBy: owner.id,
                 status: .processed,

@@ -47,8 +47,12 @@ struct PersonEditor: View {
                 }
                 Section {
                     DateEntryRow(title: "Born", entry: $birth)
+                    PlaceRow(title: "Birthplace", place: $person.birthPlace)
                     Toggle("Has died", isOn: $person.isDeceased)
-                    if person.isDeceased { DateEntryRow(title: "Died", entry: $death) }
+                    if person.isDeceased {
+                        DateEntryRow(title: "Died", entry: $death)
+                        PlaceRow(title: "Place of death", place: $person.deathPlace)
+                    }
                 } footer: {
                     Text(problem ?? "Only the year is fine. Leave it empty when nobody knows.")
                         .foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
@@ -123,15 +127,17 @@ struct PersonEditor: View {
         edited.biography = person.biography.trimmingCharacters(in: .whitespacesAndNewlines)
         edited.birth = birth.date
         edited.death = person.isDeceased ? death.date : nil
+        if !person.isDeceased { edited.deathPlace = nil }
 
         switch purpose {
         case .new:
             try await session.save(edited)
         case let .existing(id):
-            // Links may have changed on another phone while this sheet was open.
+            // Links and events may have changed on another phone while this sheet was open.
             if let current = session.graph[id] {
                 edited.parentIDs = current.parentIDs
                 edited.spouseIDs = current.spouseIDs
+                edited.events = current.events
             }
             try await session.save(edited)
         case let .relative(relation, id):
@@ -168,7 +174,7 @@ struct DateEntry: Equatable {
     }
 }
 
-private struct DateEntryRow: View {
+struct DateEntryRow: View {
     let title: String
     @Binding var entry: DateEntry
 

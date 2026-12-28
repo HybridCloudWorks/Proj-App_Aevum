@@ -6,6 +6,7 @@ import SwiftUI
 enum ArchiveItem: Hashable {
     case person(Person.ID)
     case photo(Photo.ID)
+    case map
 }
 
 extension View {
@@ -14,6 +15,7 @@ extension View {
             switch item {
             case let .person(id): PersonView(personID: id)
             case let .photo(id): PhotoView(photoID: id)
+            case .map: FamilyMapView()
             }
         }
     }
@@ -42,6 +44,7 @@ struct HomeView: View {
                             memory(height: 420).frame(maxWidth: .infinity)
                             VStack(spacing: 20) {
                                 familyCard
+                                mapCard
                                 actions
                             }
                             .frame(maxWidth: .infinity)
@@ -49,6 +52,7 @@ struct HomeView: View {
                     } else {
                         memory(height: 300)
                         familyCard
+                        mapCard
                         actions
                     }
                     latest
@@ -145,6 +149,33 @@ struct HomeView: View {
                                 }
                             }
                             Text(familySummary).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.forward").foregroundStyle(.tertiary).accessibilityHidden(true)
+                    }
+                }
+                .contentShape(.rect(cornerRadius: 20))
+                .highlightsOnHover(cornerRadius: 20)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder
+    private var mapCard: some View {
+        let stops = FamilyMap(session.graph, session.photos).stops
+        if !stops.isEmpty {
+            NavigationLink(value: ArchiveItem.map) {
+                HomeCard {
+                    HStack(spacing: 14) {
+                        Image(systemName: "map").font(.title2).foregroundStyle(.tint).frame(width: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Family map").font(.system(.title3, design: .serif, weight: .semibold))
+                            Text(stops.prefix(3).map(\.name).joined(separator: ", ") + (stops.count > 3 ? " and \(stops.count - 3) more" : ""))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.forward").foregroundStyle(.tertiary).accessibilityHidden(true)

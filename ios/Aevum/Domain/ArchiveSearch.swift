@@ -1,7 +1,7 @@
 import Foundation
 
 /// Looks through everything the family wrote down: names, stories, captions,
-/// who is in a photo, months and years. Every word has to be found somewhere.
+/// who is in a photo, places, months and years. Every word has to be found somewhere.
 struct ArchiveSearch {
     struct Results: Equatable {
         var people: [Person] = []
@@ -56,13 +56,20 @@ struct ArchiveSearch {
         return Set((photoYears + peopleYears).map(Decade.init(year:))).sorted()
     }
 
-    private static func years(of person: Person) -> [Int] { [person.birth?.year, person.death?.year].compactMap { $0 } }
+    private static func dates(of person: Person) -> [PartialDate] {
+        ([person.birth, person.death] + person.events.map(\.date)).compactMap { $0 }
+    }
+
+    private static func years(of person: Person) -> [Int] { dates(of: person).map(\.year) }
 
     private func matches(_ person: Person) -> Bool {
         let years = Self.years(of: person)
         if let decade, !years.contains(where: decade.contains) { return false }
-        let months = [person.birth?.month, person.death?.month].compactMap { $0 }
-        return finds([person.name, person.biography], years: years, months: months)
+        let places = ([person.birthPlace, person.deathPlace] + person.events.map(\.place)).compactMap { $0?.name }
+        return finds(
+            [person.name, person.biography] + places + person.events.map(\.title),
+            years: years, months: Self.dates(of: person).compactMap(\.month)
+        )
     }
 
     private func matches(_ photo: Photo, _ graph: FamilyGraph) -> Bool {
@@ -70,7 +77,8 @@ struct ArchiveSearch {
         let years = [taken?.year].compactMap { $0 }
         if let decade, !years.contains(where: decade.contains) { return false }
         let names = photo.personIDs.compactMap { graph[$0]?.name }
-        return finds([photo.caption, photo.story] + names, years: years, months: [taken?.month].compactMap { $0 })
+        let place = [photo.place?.name].compactMap { $0 }
+        return finds([photo.caption, photo.story] + names + place, years: years, months: [taken?.month].compactMap { $0 })
     }
 
     private func finds(_ texts: [String], years: [Int], months: [Int]) -> Bool {

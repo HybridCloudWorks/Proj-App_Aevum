@@ -12,7 +12,10 @@ relatives its owner invites. The server is the Firebase project described in
 - One search across people, stories, captions, months and years
 - A family tree with parents, partners, children, brothers and sisters, dates that may be incomplete,
   and stories
-- Photos with captions, dates, stories and the people in them. Originals are kept byte for byte up to
+- What happened in somebody's life, in order, with the places where it happened
+- A map of where the family was born, lived and took photos. Looking a place up sends the words typed for it to
+  Apple Maps, and a photo's own location is only used when somebody asks for it
+- Photos with captions, dates, places, stories and the people in them. Originals are kept byte for byte up to
   10 MB; larger files and other formats are converted to JPEG
 - Roles: the owner, relatives who can add and edit, and relatives who can look
 - Handing the archive to another relative
