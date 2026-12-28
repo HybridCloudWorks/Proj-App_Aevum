@@ -492,7 +492,7 @@ final class FirebaseBackend: ArchiveBackend {
     }
 
     /// Reserve the record and its space, upload the file, then mark it uploaded.
-    func add(_ image: PreparedImage, of personIDs: [String], to family: Family, by account: Account) async throws {
+    func add(_ image: PreparedImage, _ draft: PhotoDraft, to family: Family, by account: Account) async throws {
         let record = store.collection("media_items").document()
         let fileName = "photo.\(image.fileExtension)"
         let path = "families/\(family.id)/media/\(record.documentID)/original/\(fileName)"
@@ -501,10 +501,10 @@ final class FirebaseBackend: ArchiveBackend {
             "familyId": family.id,
             "createdBy": account.id,
             "uploadedBy": account.id,
-            "title": "",
-            "description": "",
+            "title": draft.caption,
+            "description": draft.story,
             "tags": [String](),
-            "memberIds": personIDs,
+            "memberIds": draft.personIDs,
             "status": Photo.Status.uploading.rawValue,
             "aiStatus": "waiting",
             "storage": [String: Any](),
@@ -513,7 +513,12 @@ final class FirebaseBackend: ArchiveBackend {
             "createdAt": FieldValue.serverTimestamp(),
             "updatedAt": FieldValue.serverTimestamp(),
         ]
-        if let takenAt = image.takenAt { reservation["date"] = Timestamp(date: takenAt) }
+        // The date a page was scanned says nothing about the paper.
+        if let takenAt = draft.takenAt ?? (draft.record == nil ? image.takenAt : nil) {
+            reservation["date"] = Timestamp(date: takenAt)
+        }
+        if let place = Self.fields(of: draft.place) { reservation["place"] = place }
+        if let record = draft.record { reservation["record"] = Self.fields(of: record) }
         let reserve = store.batch()
         reserve.setData(reservation, forDocument: record)
         count(image.data.count, for: record.documentID, in: family, with: reserve)
@@ -557,6 +562,7 @@ final class FirebaseBackend: ArchiveBackend {
             },
             "date": Self.orNull(photo.takenAt.map { Timestamp(date: $0) }),
             "place": Self.orNull(Self.fields(of: photo.place)),
+            "record": Self.orNull(photo.record.map { Self.fields(of: $0) }),
             "updatedAt": FieldValue.serverTimestamp(),
         ], forDocument: store.collection("media_items").document(photo.id))
         try await commit(batch, waitForServer: false)
@@ -688,6 +694,16 @@ final class FirebaseBackend: ArchiveBackend {
         place.map { ["name": $0.name, "latitude": orNull($0.latitude), "longitude": orNull($0.longitude)] }
     }
 
+    private nonisolated static func record(_ value: Any?) -> RecordPage? {
+        guard let value = value as? [String: Any], let id = value["id"] as? String else { return nil }
+        let kind = (value["kind"] as? String).flatMap(RecordKind.init(rawValue:)) ?? .other
+        return RecordPage(recordID: id, kind: kind, number: value["page"] as? Int ?? 1)
+    }
+
+    private nonisolated static func fields(of record: RecordPage) -> [String: Any] {
+        ["id": record.recordID, "kind": record.kind.rawValue, "page": record.number]
+    }
+
     private nonisolated static func orNull(_ value: Any?) -> Any { value ?? NSNull() }
 
     private nonisolated static func photo(_ snapshot: QueryDocumentSnapshot) -> Photo? {
@@ -712,6 +728,7 @@ final class FirebaseBackend: ArchiveBackend {
             },
             takenAt: (data["date"] as? Timestamp)?.dateValue(),
             place: place(data["place"]),
+            record: record(data["record"]),
             addedAt: (data["createdAt"] as? Timestamp)?.dateValue() ?? Date(),
             addedBy: addedBy,
             status: status,

@@ -6,6 +6,7 @@ struct SearchView: View {
         case everything = "All"
         case people = "People"
         case photos = "Photos"
+        case records = "Records"
         var id: String { rawValue }
     }
 
@@ -16,9 +17,10 @@ struct SearchView: View {
 
     var body: some View {
         let search = ArchiveSearch(text, in: decade)
-        let found = search.results(in: session.graph, session.photos)
-        let people = scope == .photos ? [] : found.people
-        let photos = scope == .people ? [] : found.photos
+        let found = search.results(in: session.graph, session.photos, session.records)
+        let people = [.everything, .people].contains(scope) ? found.people : []
+        let photos = [.everything, .photos].contains(scope) ? found.photos : []
+        let records = [.everything, .records].contains(scope) ? found.records : []
 
         NavigationStack {
             List {
@@ -53,9 +55,16 @@ struct SearchView: View {
                         }
                     }
                 }
+                if !records.isEmpty {
+                    Section("Records") {
+                        ForEach(records) { record in
+                            NavigationLink { RecordView(recordID: record.id) } label: { RecordRow(record: record) }
+                        }
+                    }
+                }
             }
             .overlay {
-                if !search.isBlank, people.isEmpty, photos.isEmpty {
+                if !search.isBlank, people.isEmpty, photos.isEmpty, records.isEmpty {
                     if text.isEmpty {
                         ContentUnavailableView("Nothing from those years", systemImage: "calendar")
                     } else {
@@ -74,7 +83,7 @@ struct SearchView: View {
 
     @ViewBuilder
     private var decades: some View {
-        let decades = ArchiveSearch.decades(in: session.graph, session.photos)
+        let decades = ArchiveSearch.decades(in: session.graph, session.items)
         if decades.isEmpty {
             Text("Once there are people and photos here, you can look through them by name, story or year.")
                 .foregroundStyle(.secondary)
@@ -98,10 +107,11 @@ struct SearchView: View {
     }
 
     private func summary(of decade: ArchiveSearch.Decade) -> String {
-        let found = ArchiveSearch("", in: decade).results(in: session.graph, session.photos)
+        let found = ArchiveSearch("", in: decade).results(in: session.graph, session.photos, session.records)
         return [
             found.photos.isEmpty ? nil : found.photos.count == 1 ? "1 photo" : "\(found.photos.count) photos",
             found.people.isEmpty ? nil : found.people.count == 1 ? "1 person" : "\(found.people.count) people",
+            found.records.isEmpty ? nil : found.records.count == 1 ? "1 record" : "\(found.records.count) records",
         ].compactMap { $0 }.joined(separator: ", ")
     }
 

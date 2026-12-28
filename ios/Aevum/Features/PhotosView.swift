@@ -5,6 +5,7 @@ struct PhotosView: View {
     @Environment(FamilySession.self) private var session
     @State private var picked: [PhotosPickerItem] = []
     @State private var route = Self.firstRoute
+    @State private var isShowingRecords = Self.startsOnRecord
     @State private var columns = 3
     @Environment(\.horizontalSizeClass) private var width
 
@@ -72,13 +73,29 @@ struct PhotosView: View {
             }
             .navigationTitle("Photos")
             .navigationDestination(for: String.self) { PhotoView(photoID: $0) }
+            .navigationDestination(isPresented: $isShowingRecords) {
+                #if DEBUG
+                if Self.startsOnRecord { RecordView(recordID: "letter") } else { RecordsView() }
+                #else
+                RecordsView()
+                #endif
+            }
             .toolbar {
+                Button("Records", systemImage: "doc.text") { isShowingRecords = true }
                 if session.canEdit {
                     AddPhotosButton(picked: $picked)
                 }
             }
         }
         .addsToArchive($picked)
+    }
+
+    private static var startsOnRecord: Bool {
+        #if DEBUG
+        DemoLaunch.current.screen == "records"
+        #else
+        false
+        #endif
     }
 
     private static var firstRoute: [Photo.ID] {
@@ -129,7 +146,7 @@ struct UploadRow: View {
                 Button("Remove", systemImage: "xmark") { session.discard(upload) }.labelStyle(.iconOnly)
             } else {
                 ProgressView()
-                Text("Adding a photo").font(.subheadline).foregroundStyle(.secondary)
+                Text(upload.draft.record == nil ? "Adding a photo" : "Adding a page").font(.subheadline).foregroundStyle(.secondary)
                 Spacer()
             }
         }

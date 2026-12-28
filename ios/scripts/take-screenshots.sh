@@ -67,6 +67,7 @@ every_screen() {
   shoot "11-export$ending" -demo-screen export
   shoot "16-map$ending" -demo-screen map
   shoot "17-faces$ending" -demo-screen faces
+  shoot "18-record$ending" -demo-screen records
   shoot "14-search$ending" -demo-screen search
 }
 

@@ -8,7 +8,7 @@ final class FamilySession {
     struct Upload: Identifiable {
         let id = UUID()
         let image: PreparedImage
-        let personIDs: [String]
+        let draft: PhotoDraft
         var failure: AevumError?
     }
 
@@ -18,7 +18,11 @@ final class FamilySession {
 
     private(set) var graph = FamilyGraph([])
     private(set) var layout = TreeLayout(FamilyGraph([]))
+    /// Everything the family keeps as a picture.
+    private(set) var items: [Photo] = []
+    /// Those that are photos, and not pages of a document.
     private(set) var photos: [Photo] = []
+    private(set) var records: [FamilyRecord] = []
     private(set) var collaborators: [Member] = []
     private(set) var invitations: [Invitation] = []
     private(set) var plan: FamilyPlan?
@@ -73,7 +77,9 @@ final class FamilySession {
                 session.hasLoadedPeople = true
             },
             watch({ $0.photos(in: $1) }) { session, photos in
-                session.photos = photos.filter(\.isVisible)
+                session.items = photos.filter(\.isVisible)
+                session.photos = session.items.filter { $0.record == nil }
+                session.records = FamilyRecord.gather(session.items)
                 if !session.hasLoadedPhotos { session.clearAbandonedUploads(photos) }
                 session.hasLoadedPhotos = true
             },
@@ -153,7 +159,7 @@ final class FamilySession {
         try await backend.delete(
             person,
             saving: graph.recordsChangedByRemoving(person.id),
-            untagging: photos(of: person),
+            untagging: items.filter { $0.personIDs.contains(person.id) },
             in: family
         )
     }
@@ -162,6 +168,10 @@ final class FamilySession {
 
     func photos(of person: Person) -> [Photo] {
         photos.filter { $0.personIDs.contains(person.id) }
+    }
+
+    func records(of person: Person) -> [FamilyRecord] {
+        records.filter { $0.personIDs.contains(person.id) }
     }
 
     func portrait(of person: Person) -> Photo? {
@@ -191,8 +201,19 @@ final class FamilySession {
         Task { for photo in abandoned { try? await delete(photo) } }
     }
 
-    func upload(_ image: PreparedImage, of personIDs: [String] = []) async {
-        let upload = Upload(image: image, personIDs: personIDs)
+    /// One page after the other, so they arrive in order.
+    func addRecord(_ pages: [PreparedImage], _ draft: PhotoDraft, kind: RecordKind) async {
+        let id = UUID().uuidString.lowercased()
+        for (index, page) in pages.enumerated() {
+            var draft = draft
+            if index > 0 { draft.story = "" }
+            draft.record = RecordPage(recordID: id, kind: kind, number: index + 1)
+            await upload(page, draft)
+        }
+    }
+
+    func upload(_ image: PreparedImage, _ draft: PhotoDraft = PhotoDraft()) async {
+        let upload = Upload(image: image, draft: draft)
         uploads.append(upload)
         await send(upload)
     }
@@ -210,7 +231,7 @@ final class FamilySession {
     private func send(_ upload: Upload) async {
         do {
             guard hasRoom(for: upload.image) else { throw AevumError.archiveFull }
-            try await backend.add(upload.image, of: upload.personIDs, to: family, by: account)
+            try await backend.add(upload.image, upload.draft, to: family, by: account)
             uploads.removeAll { $0.id == upload.id }
         } catch {
             guard let index = uploads.firstIndex(where: { $0.id == upload.id }) else { return }

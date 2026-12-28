@@ -50,6 +50,23 @@ final class ImageStore {
     /// Copies made for the share sheet. They go when the person signs out.
     static let exports = URL.temporaryDirectory.appending(path: "exports", directoryHint: .isDirectory)
 
+    /// The untouched original, under a readable name, for sharing, saving or a closer look.
+    func file(of photo: Photo) async -> URL? {
+        guard let path = photo.originalPath, let data = try? await data(at: path) else { return nil }
+        let folder = Self.exports.appending(path: photo.id, directoryHint: .isDirectory)
+        let safeName = photo.caption.components(separatedBy: CharacterSet(charactersIn: "/\\:")).joined(separator: " ")
+        let file = folder
+            .appending(path: safeName.isEmpty ? "Photo" : String(safeName.prefix(80)))
+            .appendingPathExtension((path as NSString).pathExtension)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: file, options: [.atomic, .completeFileProtection])
+            return file
+        } catch {
+            return nil
+        }
+    }
+
     private nonisolated static func decode(_ data: Data, maximumPixels: Int) async -> UIImage? {
         await Task.detached(priority: .userInitiated) {
             let options: [CFString: Any] = [

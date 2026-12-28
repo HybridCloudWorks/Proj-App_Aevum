@@ -177,7 +177,7 @@ final class ExportTests: XCTestCase {
         }
         let session = FamilySession(family: family, account: Account(id: family.ownerID, displayName: "Elena"), backend: backend)
         session.start()
-        await eventually("the sample is loaded") { session.photos.count == 9 && session.people.count == 12 }
+        await eventually("the sample is loaded") { session.items.count == 11 && session.people.count == 12 }
         return (backend, session)
     }
 
@@ -193,12 +193,15 @@ final class ExportTests: XCTestCase {
         let exporter = ArchiveExporter(session: session)
         exporter.start(in: place)
         await eventually("it is done", within: 20) { exporter.phase == .done }
-        XCTAssertEqual([exporter.copied, exporter.total, exporter.missing.count], [9, 9, 0])
+        XCTAssertEqual([exporter.copied, exporter.total, exporter.missing.count], [11, 11, 0])
 
         let folder = try XCTUnwrap(exporter.folder)
         let files = try files(in: folder)
         XCTAssertEqual(files.filter { $0.hasPrefix("Photos/") }.count, 9)
-        XCTAssertEqual(files.filter { $0.hasPrefix("Pictures for the page/") }.count, 9)
+        XCTAssertEqual(files.filter { $0.hasPrefix("Records/") }, [
+            "Records/1951-10-03 Ines writes home page 1.jpg", "Records/1951-10-03 Ines writes home page 2.jpg",
+        ])
+        XCTAssertEqual(files.filter { $0.hasPrefix("Pictures for the page/") }.count, 11)
         XCTAssertEqual(files.filter { !$0.contains("/") }, ["Family tree.ged", "Start here.html"])
         let bees = try Data(contentsOf: folder.appending(path: "Photos/1962/1962-06-12 Arthur with the bees.jpg"))
         let original = try await backend.imageData(at: "families/demo-family/media/photo-1/original/photo.jpg")
@@ -207,7 +210,7 @@ final class ExportTests: XCTestCase {
         // The same export again finds everything in place.
         let before = backend.imagesHandedOver
         exporter.resume()
-        await eventually("it is done again", within: 20) { exporter.phase == .done && exporter.copied == 9 }
+        await eventually("it is done again", within: 20) { exporter.phase == .done && exporter.copied == 11 }
         XCTAssertEqual(backend.imagesHandedOver, before, "Nothing is downloaded twice")
         try await photograph(folder)
     }

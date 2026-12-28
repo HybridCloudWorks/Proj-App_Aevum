@@ -6,7 +6,8 @@ struct ArchiveSearch {
     struct Results: Equatable {
         var people: [Person] = []
         var photos: [Photo] = []
-        var isEmpty: Bool { people.isEmpty && photos.isEmpty }
+        var records: [FamilyRecord] = []
+        var isEmpty: Bool { people.isEmpty && photos.isEmpty && records.isEmpty }
     }
 
     /// Ten years, such as the 1960s.
@@ -41,11 +42,13 @@ struct ArchiveSearch {
     /// Nothing was asked, which is not the same as nothing being found.
     var isBlank: Bool { words.isEmpty && decade == nil }
 
-    func results(in graph: FamilyGraph, _ photos: [Photo]) -> Results {
+    func results(in graph: FamilyGraph, _ photos: [Photo], _ records: [FamilyRecord] = []) -> Results {
         guard !isBlank else { return Results() }
         return Results(
             people: graph.people.filter { matches($0) },
-            photos: photos.filter { matches($0, graph) }.sorted { $0.date > $1.date }
+            photos: photos.filter { matches($0, graph) }.sorted { $0.date > $1.date },
+            // Its first page holds everything that was written about it.
+            records: records.filter { matches($0.pages[0], graph, also: $0.title + " " + $0.kind.title) }
         )
     }
 
@@ -72,13 +75,13 @@ struct ArchiveSearch {
         )
     }
 
-    private func matches(_ photo: Photo, _ graph: FamilyGraph) -> Bool {
+    private func matches(_ photo: Photo, _ graph: FamilyGraph, also words: String = "") -> Bool {
         let taken = photo.takenAt.map { calendar.dateComponents([.year, .month], from: $0) }
         let years = [taken?.year].compactMap { $0 }
         if let decade, !years.contains(where: decade.contains) { return false }
         let names = photo.personIDs.compactMap { graph[$0]?.name }
         let place = [photo.place?.name].compactMap { $0 }
-        return finds([photo.caption, photo.story] + names + place, years: years, months: [taken?.month].compactMap { $0 })
+        return finds([photo.caption, photo.story, words] + names + place, years: years, months: [taken?.month].compactMap { $0 })
     }
 
     private func finds(_ texts: [String], years: [Int], months: [Int]) -> Bool {

@@ -10,7 +10,7 @@ struct ArchiveSnapshot: Sendable {
         /// A small JPEG for the page, because no browser likes thousands of originals
         /// and few can show HEIC.
         let preview: String
-        /// "1962" or "Undated".
+        /// "1962", "Undated" or "Records".
         let group: String
 
         var id: String { photo.id }
@@ -28,21 +28,27 @@ struct ArchiveSnapshot: Sendable {
         self.madeOn = madeOn
         graph = FamilyGraph(people)
 
-        let ordered = photos.sorted {
-            ($0.takenAt ?? .distantFuture, $0.addedAt, $0.id) < ($1.takenAt ?? .distantFuture, $1.addedAt, $1.id)
+        let records = FamilyRecord.gather(photos).sorted {
+            ($0.date ?? .distantFuture, $0.title, $0.id) < ($1.date ?? .distantFuture, $1.title, $1.id)
         }
+        let ordered = photos.filter { $0.record == nil }.sorted {
+            ($0.takenAt ?? .distantFuture, $0.addedAt, $0.id) < ($1.takenAt ?? .distantFuture, $1.addedAt, $1.id)
+        } + records.flatMap(\.pages)
         var taken: Set<String> = []
         items = ordered.enumerated().map { index, photo in
             let day = photo.takenAt.map(Self.day)
-            let group = day.map { String($0.prefix(4)) } ?? "Undated"
-            let words = [day, Self.fileName(photo.caption)].compactMap { $0 }.filter { !$0.isEmpty }
+            let group = photo.record != nil ? "Records" : day.map { String($0.prefix(4)) } ?? "Undated"
+            let title = photo.caption.isEmpty ? photo.record?.kind.title ?? "" : photo.caption
+            let page = photo.record.map { "page \($0.number)" }
+            let words = [day, Self.fileName(title), page].compactMap { $0 }.filter { !$0.isEmpty }
             let name = words.isEmpty ? "Photo" : words.joined(separator: " ")
             let kind = photo.originalPath.map { ($0 as NSString).pathExtension } ?? ""
-            var file = "Photos/\(group)/\(name).\(kind)"
+            let folder = photo.record == nil ? "Photos/\(group)" : group
+            var file = "\(folder)/\(name).\(kind)"
             var copy = 2
             // Windows and most Macs see "Lake.jpg" and "lake.jpg" as one file.
             while !taken.insert(file.lowercased()).inserted {
-                file = "Photos/\(group)/\(name) \(copy).\(kind)"
+                file = "\(folder)/\(name) \(copy).\(kind)"
                 copy += 1
             }
             return Item(

@@ -125,7 +125,7 @@ struct PhotoView: View {
                 }
             }
         }
-        .task(id: photo.originalPath) { original = await exportOriginal(photo) }
+        .task(id: photo.originalPath) { original = await images.file(of: photo) }
         .sheet(isPresented: $isEditing) { PhotoEditor(photo: photo) }
         .sheet(isPresented: $isNamingFaces) { FacesView(photoIDs: [photo.id]) }
         .confirmationDialog(
@@ -152,22 +152,6 @@ struct PhotoView: View {
         #endif
     }
 
-    /// The untouched original, under a readable name, for sharing or saving.
-    private func exportOriginal(_ photo: Photo) async -> URL? {
-        guard let path = photo.originalPath, let data = try? await images.data(at: path) else { return nil }
-        let folder = ImageStore.exports.appending(path: photo.id, directoryHint: .isDirectory)
-        let safeName = photo.caption.components(separatedBy: CharacterSet(charactersIn: "/\\:")).joined(separator: " ")
-        let file = folder
-            .appending(path: safeName.isEmpty ? "Photo" : String(safeName.prefix(80)))
-            .appendingPathExtension((path as NSString).pathExtension)
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try data.write(to: file, options: [.atomic, .completeFileProtection])
-            return file
-        } catch {
-            return nil
-        }
-    }
 }
 
 private struct PhotoEditor: View {
@@ -209,28 +193,11 @@ private struct PhotoEditor: View {
                 } footer: {
                     if let taken = placeInFile, taken != photo.place { Text("The file says \(taken.name).") }
                 }
-                Section("In this photo") {
-                    if session.people.isEmpty {
-                        Text("Add people in the Family tab first.").foregroundStyle(.secondary)
-                    }
-                    ForEach(session.people) { person in
-                        let isTagged = photo.personIDs.contains(person.id)
-                        Button {
-                            if isTagged {
-                                photo.untag(person.id)
-                            } else {
-                                photo.personIDs.append(person.id)
-                            }
-                        } label: {
-                            HStack {
-                                PersonRow(person: person)
-                                Spacer()
-                                if isTagged { Image(systemName: "checkmark").foregroundStyle(.tint) }
-                            }
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(isTagged ? .isSelected : [])
+                PeopleSection(title: "In this photo", chosen: photo.personIDs) { person in
+                    if photo.personIDs.contains(person.id) {
+                        photo.untag(person.id)
+                    } else {
+                        photo.personIDs.append(person.id)
                     }
                 }
             }

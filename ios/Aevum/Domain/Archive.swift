@@ -98,6 +98,8 @@ struct Photo: Identifiable, Hashable, Sendable {
     var faces: [FaceTag] = []
     var takenAt: Date?
     var place: Place?
+    /// Set when this is a page of a document and not a photo.
+    var record: RecordPage?
     var addedAt: Date
     var addedBy: String
     var status: Status = .uploaded
