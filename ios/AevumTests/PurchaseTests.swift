@@ -110,7 +110,7 @@ final class PurchaseTests: XCTestCase {
         let running = Task { [purchases] in await purchases!.run() }
         defer { running.cancel() }
         await eventually("the plan is on") { self.session.isPayer }
-        XCTAssertTrue(purchases.isOffered)
+        await eventually("the store says it is for sale") { self.purchases.isOffered }
         let firstEnd = try XCTUnwrap(session.plan).expiresAt
 
         // The archive stays open here, and nobody touches anything.
