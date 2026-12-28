@@ -48,6 +48,15 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: pip
+    directory: /infrastructure/src/functions/media-cleanup
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      media-cleanup-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
     directory: /infrastructure/src/functions/ai-analyzer
     schedule:
       interval: weekly

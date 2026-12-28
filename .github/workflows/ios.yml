@@ -1,0 +1,170 @@
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - "firestore.rules"
+      - "storage.rules"
+      - "firestore.indexes.json"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - "firestore.rules"
+      - "storage.rules"
+      - "firestore.indexes.json"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # One job per kind of device. Nothing here is signed with an Apple certificate,
+  # so nothing here can be installed on a device or sent to TestFlight.
+  test:
+    name: ${{ matrix.device }}
+    runs-on: xcode-27
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iPhone
+            simulator: "iPhone \\d+ Pro"
+            emulators: true
+            minutes: 60
+          - device: iPhone Duo
+            simulator: "iPhone Duo"
+            displays: "1 3"
+            minutes: 60
+          - device: iPad Pro
+            simulator: "iPad Pro 13.*"
+            minutes: 60
+          - device: iPad mini
+            simulator: "iPad mini.*"
+            minutes: 60
+          - device: Apple Vision Pro
+            simulator: "Apple Vision Pro.*"
+            # Everything but Firebase, which takes hours to build for visionOS.
+            # vision-firebase.yml builds that.
+            spec: project-without-firebase.yml
+            minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 27.2
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: "27.2"
+
+      - name: Install XcodeGen (pinned)
+        run: ios/scripts/install-xcodegen.sh
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate --spec "${{ matrix.spec || 'project.yml' }}"
+
+      - name: Boot a simulator
+        env:
+          SIMULATOR: ${{ matrix.simulator }}
+        run: ios/scripts/boot-simulator.sh "$SIMULATOR"
+
+      # Firebase keeps the sign-in in the keychain, which needs a signature. The
+      # simulator accepts an ad-hoc one ("-"), so no certificate is involved.
+      - name: Build the app and its tests
+        run: |
+          ios/scripts/ci-xcodebuild.sh build build-for-testing \
+            -project ios/Aevum.xcodeproj -scheme Aevum \
+            -destination "id=$SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Run the unit tests
+        run: |
+          ios/scripts/ci-xcodebuild.sh unit-tests test-without-building \
+            -xctestrun "$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name '*.xctestrun' | head -1)" \
+            -destination "id=$SIMULATOR_UDID" \
+            -skip-testing:AevumTests/EmulatorJourneyTests \
+            -resultBundlePath "$RUNNER_TEMP/logs/Unit.xcresult" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 60
+
+      # Made-up people and drawn pictures, from DemoBackend.
+      - name: Take screenshots
+        if: ${{ !cancelled() }}
+        env:
+          DISPLAYS: ${{ matrix.displays }}
+        run: ios/scripts/take-screenshots.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/screenshots"
+
+      # Small copies in the log, for a reviewer who can read logs but not download
+      # artifacts. Made-up people only.
+      - name: Print small copies of the screenshots
+        if: ${{ !cancelled() }}
+        run: |
+          for picture in "$RUNNER_TEMP"/screenshots/*.png; do
+            name="$(basename "$picture" .png)"
+            sips -Z 900 -s format jpeg -s formatOptions 55 "$picture" --out "$RUNNER_TEMP/$name.jpg" > /dev/null
+            echo "PREVIEW-BEGIN $name"
+            base64 -b 2000 -i "$RUNNER_TEMP/$name.jpg"
+            echo "PREVIEW-END"
+          done
+
+      - name: Upload the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots-${{ matrix.device }}
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 14
+
+      - uses: actions/setup-node@v7
+        if: ${{ matrix.emulators }}
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-java@v6
+        if: ${{ matrix.emulators }}
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install the Firebase emulators
+        if: ${{ matrix.emulators }}
+        run: npm install --global firebase-tools@15.28.2
+
+      # The real Firebase code against the real security rules.
+      - name: Two people share an archive
+        if: ${{ matrix.emulators }}
+        env:
+          TEST_RUNNER_AEVUM_EMULATOR: "1"
+        run: |
+          firebase emulators:exec --only auth,firestore,storage --project demo-aevum \
+            "ios/scripts/ci-xcodebuild.sh emulators test-without-building \
+              -xctestrun $(find "$RUNNER_TEMP/DerivedData/Build/Products" -name '*.xctestrun' | head -1) \
+              -destination id=$SIMULATOR_UDID \
+              -only-testing:AevumTests/EmulatorJourneyTests \
+              -resultBundlePath $RUNNER_TEMP/logs/Emulators.xcresult"
+          # A skipped test would look like a pass.
+          if grep -E "Test skipped|with [1-9][0-9]* tests? skipped" "$RUNNER_TEMP/logs/xcodebuild-emulators.log"; then
+            echo "::error::The emulator test was skipped, so nothing was checked."
+            exit 1
+          fi
+
+      - name: Upload the logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-logs-${{ matrix.device }}
+          path: |
+            ${{ runner.temp }}/logs
+            *-debug.log
+          retention-days: 7

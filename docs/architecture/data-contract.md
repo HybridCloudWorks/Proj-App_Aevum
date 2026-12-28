@@ -4,6 +4,9 @@ Status: Private Beta baseline
 Owner: Aevum platform
 Applies to: Web, Flutter, Firestore Rules, Storage Rules, Cloud Functions, indexes, tests
 
+> Background only. Fields, invitations and ownership handover are defined in
+> [docs/data-contract.md](../data-contract.md) (1.1.0), which wins wherever the two differ.
+
 ## 1. Design principles
 
 1. Authentication identity and genealogy identity are different concepts.

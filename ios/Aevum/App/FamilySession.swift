@@ -1,0 +1,181 @@
+import Foundation
+import Observation
+
+/// Everything on screen about one family, kept up to date by the backend.
+@MainActor
+@Observable
+final class FamilySession {
+    struct Upload: Identifiable {
+        let id = UUID()
+        let image: PreparedImage
+        let personIDs: [String]
+        var failure: AevumError?
+    }
+
+    let account: Account
+    let backend: any ArchiveBackend
+    var family: Family
+
+    private(set) var graph = FamilyGraph([])
+    private(set) var layout = TreeLayout(FamilyGraph([]))
+    private(set) var photos: [Photo] = []
+    private(set) var collaborators: [Member] = []
+    private(set) var invitations: [Invitation] = []
+    private(set) var uploads: [Upload] = []
+    private(set) var hasLoadedPeople = false
+    private(set) var hasLoadedPhotos = false
+    /// Set when a live update stops, so the screen can say it may be out of date.
+    private(set) var problem: AevumError?
+
+    private var tasks: [Task<Void, Never>] = []
+    private var invitationTask: Task<Void, Never>?
+
+    init(family: Family, account: Account, backend: any ArchiveBackend) {
+        self.family = family
+        self.account = account
+        self.backend = backend
+    }
+
+    // MARK: Who I am here
+
+    var role: Role {
+        if family.ownerID == account.id { return .owner }
+        return collaborators.first { $0.id == account.id }?.role ?? .viewer
+    }
+
+    var canEdit: Bool { role.canEdit }
+    var isOwner: Bool { role == .owner }
+
+    /// The owner first, then everybody else by name.
+    var members: [Member] {
+        [Member(id: family.ownerID, name: family.ownerName, role: .owner)]
+            + collaborators.filter { $0.id != family.ownerID }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    var people: [Person] { graph.people }
+
+    // MARK: Live updates
+
+    func start() {
+        stop()
+        problem = nil
+        tasks = [
+            watch({ $0.people(in: $1) }) { session, people in
+                session.graph = FamilyGraph(people)
+                session.layout = TreeLayout(session.graph)
+                session.hasLoadedPeople = true
+            },
+            watch({ $0.photos(in: $1) }) { session, photos in
+                session.photos = photos.filter(\.isVisible)
+                session.hasLoadedPhotos = true
+            },
+            watch({ $0.members(of: $1) }) { session, members in
+                session.collaborators = members
+                session.watchInvitationsIfOwner()
+            },
+        ]
+        watchInvitationsIfOwner()
+    }
+
+    func stop() {
+        tasks.forEach { $0.cancel() }
+        tasks = []
+        invitationTask?.cancel()
+        invitationTask = nil
+    }
+
+    private func watch<Value>(
+        _ source: @escaping @MainActor (any ArchiveBackend, Family) -> AsyncThrowingStream<Value, Error>,
+        _ apply: @escaping @MainActor (FamilySession, Value) -> Void
+    ) -> Task<Void, Never> {
+        let backend = backend
+        let family = family
+        return Task { [weak self] in
+            do {
+                for try await value in source(backend, family) {
+                    guard let self, !Task.isCancelled else { return }
+                    apply(self, value)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.problem = error as? AevumError ?? .unavailable
+            }
+        }
+    }
+
+    /// Only the owner may list invitations, and ownership can change hands.
+    private func watchInvitationsIfOwner() {
+        if isOwner, invitationTask == nil {
+            invitationTask = watch({ $0.invitations(to: $1) }) { session, invitations in
+                session.invitations = invitations.sorted { $0.expiresAt < $1.expiresAt }
+            }
+        } else if !isOwner {
+            invitationTask?.cancel()
+            invitationTask = nil
+            invitations = []
+        }
+    }
+
+    // MARK: People
+
+    func save(_ person: Person) async throws {
+        try await backend.save([person], new: graph[person.id] == nil ? [person.id] : [], in: family, by: account)
+    }
+
+    /// Links two people, creating the relative first when they are new.
+    func link(_ relative: Person, as relation: FamilyGraph.Relation, of person: Person) async throws {
+        let changed = graph.linking(relative, as: relation, of: person)
+        let new = Set(changed.map(\.id).filter { graph[$0] == nil })
+        try await backend.save(changed, new: new, in: family, by: account)
+    }
+
+    func unlink(_ relative: Person, as relation: FamilyGraph.Relation, of person: Person) async throws {
+        try await backend.save(graph.unlinking(relative, as: relation, of: person), new: [], in: family, by: account)
+    }
+
+    func delete(_ person: Person) async throws {
+        try await backend.delete(
+            person,
+            saving: graph.recordsChangedByRemoving(person.id),
+            untagging: photos(of: person),
+            in: family
+        )
+    }
+
+    // MARK: Photos
+
+    func photos(of person: Person) -> [Photo] {
+        photos.filter { $0.personIDs.contains(person.id) }
+    }
+
+    func portrait(of person: Person) -> Photo? {
+        person.photoID.flatMap { id in photos.first { $0.id == id } }
+    }
+
+    func upload(_ image: PreparedImage, of personIDs: [String] = []) async {
+        let upload = Upload(image: image, personIDs: personIDs)
+        uploads.append(upload)
+        await send(upload)
+    }
+
+    func retry(_ upload: Upload) async {
+        guard let index = uploads.firstIndex(where: { $0.id == upload.id }) else { return }
+        uploads[index].failure = nil
+        await send(upload)
+    }
+
+    func discard(_ upload: Upload) {
+        uploads.removeAll { $0.id == upload.id }
+    }
+
+    private func send(_ upload: Upload) async {
+        do {
+            try await backend.add(upload.image, of: upload.personIDs, to: family, by: account)
+            uploads.removeAll { $0.id == upload.id }
+        } catch {
+            guard let index = uploads.firstIndex(where: { $0.id == upload.id }) else { return }
+            uploads[index].failure = error as? AevumError ?? .unavailable
+        }
+    }
+}

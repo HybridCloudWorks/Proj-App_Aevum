@@ -1,0 +1,119 @@
+name: Vision Pro with Firebase
+
+# Google ships Firestore for visionOS as source only. The first build takes hours
+# on a hosted Mac; later ones reuse what is already compiled.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/project.yml"
+      - "ios/Aevum/Backend/**"
+      - ".github/workflows/vision-firebase.yml"
+  pull_request:
+    paths:
+      - "ios/project.yml"
+      - "ios/Aevum/Backend/**"
+      - ".github/workflows/vision-firebase.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new commit waits for the build that is running instead of throwing it away.
+concurrency:
+  group: vision-firebase-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and share an archive
+    runs-on: xcode-27
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 27.2
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: "27.2"
+
+      - name: Install XcodeGen (pinned)
+        run: ios/scripts/install-xcodegen.sh
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Boot a simulator
+        run: ios/scripts/boot-simulator.sh "Apple Vision Pro.*"
+
+      - name: Bring back what is already compiled
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/CompilationCache
+          key: vision-firebase-${{ hashFiles('ios/project.yml') }}-${{ github.run_id }}
+          restore-keys: |
+            vision-firebase-${{ hashFiles('ios/project.yml') }}-
+            vision-firebase-
+
+      - name: Build the app and its tests
+        env:
+          FIREBASE_SOURCE_FIRESTORE: "1"
+        run: |
+          ios/scripts/ci-xcodebuild.sh build build-for-testing \
+            -project ios/Aevum.xcodeproj -scheme Aevum \
+            -destination "id=$SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO GCC_GENERATE_DEBUGGING_SYMBOLS=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/CompilationCache"
+
+      # Also after a failure, so the next attempt starts where this one stopped.
+      - name: Keep what is compiled
+        if: ${{ always() }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/CompilationCache
+          key: vision-firebase-${{ hashFiles('ios/project.yml') }}-${{ github.run_id }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install the Firebase emulators
+        run: npm install --global firebase-tools@15.28.2
+
+      # The real Firebase code against the real security rules.
+      - name: Two people share an archive
+        env:
+          TEST_RUNNER_AEVUM_EMULATOR: "1"
+        run: |
+          firebase emulators:exec --only auth,firestore,storage --project demo-aevum \
+            "ios/scripts/ci-xcodebuild.sh emulators test-without-building \
+              -xctestrun $(find "$RUNNER_TEMP/DerivedData/Build/Products" -name '*.xctestrun' | head -1) \
+              -destination id=$SIMULATOR_UDID \
+              -only-testing:AevumTests/EmulatorJourneyTests \
+              -resultBundlePath $RUNNER_TEMP/logs/Emulators.xcresult"
+          # A skipped test would look like a pass.
+          if grep -E "Test skipped|with [1-9][0-9]* tests? skipped" "$RUNNER_TEMP/logs/xcodebuild-emulators.log"; then
+            echo "::error::The emulator test was skipped, so nothing was checked."
+            exit 1
+          fi
+
+      - name: Upload the logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: vision-firebase-logs
+          path: |
+            ${{ runner.temp }}/logs
+            *-debug.log
+          retention-days: 7

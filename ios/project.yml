@@ -1,0 +1,73 @@
+# The Xcode project is generated from this file: run `xcodegen generate` in ios/.
+# Aevum.xcodeproj is not committed.
+name: Aevum
+options:
+  bundleIdPrefix: app.aevum
+  deploymentTarget:
+    iOS: "27.0"
+    visionOS: "27.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    exactVersion: 13.3.0
+targets:
+  # One app for iPhone, iPad and Apple Vision Pro, native on each.
+  Aevum:
+    type: application
+    supportedDestinations: [iOS, visionOS]
+    sources:
+      - path: Aevum
+        excludes:
+          - Support/Info.plist
+          - Support/Aevum.entitlements
+    settings:
+      base:
+        # Must match the iPhone app registered in the Firebase project, or
+        # Sign in with Apple is refused. See Support/GoogleService-Info.plist.
+        PRODUCT_BUNDLE_IDENTIFIER: app.aevum.aevumNative
+        PRODUCT_NAME: Aevum
+        INFOPLIST_FILE: Aevum/Support/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2,7"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        "ASSETCATALOG_COMPILER_APPICON_NAME[sdk=xr*]": AppIconVision
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_ENTITLEMENTS: Aevum/Support/Aevum.entitlements
+    dependencies:
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseFirestore
+      - package: Firebase
+        product: FirebaseStorage
+      - package: Firebase
+        product: FirebaseAppCheck
+  AevumTests:
+    type: bundle.unit-test
+    supportedDestinations: [iOS, visionOS]
+    sources:
+      - path: AevumTests
+    dependencies:
+      - target: Aevum
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.aevum.aevumNative.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1,2,7"
+schemes:
+  Aevum:
+    build:
+      targets:
+        Aevum: all
+        AevumTests: [test]
+    test:
+      targets:
+        - AevumTests

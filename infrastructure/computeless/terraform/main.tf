@@ -95,6 +95,11 @@ resource "google_service_account" "ai_sa" {
   display_name = "Aevum AI analyzer"
 }
 
+resource "google_service_account" "cleanup_sa" {
+  account_id   = "aevum-media-cleanup-sa"
+  display_name = "Aevum media cleanup"
+}
+
 # Direct Cloud Storage Eventarc events require the Google-managed GCS service
 # account to publish into Pub/Sub.
 resource "google_project_iam_member" "gcs_pubsub_publisher" {
@@ -153,6 +158,32 @@ resource "google_project_iam_member" "preservation_firestore_user" {
   project = var.project_id
   role    = "roles/datastore.user"
   member  = "serviceAccount:${google_service_account.preservation_sa.email}"
+}
+
+# Cleanup lists and deletes the copies of a deleted photo in the media and
+# archive buckets. It has no Firestore or AI permission.
+resource "google_project_iam_member" "cleanup_run_invoker" {
+  project = var.project_id
+  role    = "roles/run.invoker"
+  member  = "serviceAccount:${google_service_account.cleanup_sa.email}"
+}
+
+resource "google_project_iam_member" "cleanup_event_receiver" {
+  project = var.project_id
+  role    = "roles/eventarc.eventReceiver"
+  member  = "serviceAccount:${google_service_account.cleanup_sa.email}"
+}
+
+resource "google_storage_bucket_iam_member" "cleanup_media_user" {
+  bucket = data.google_storage_bucket.firebase_media.name
+  role   = "roles/storage.objectUser"
+  member = "serviceAccount:${google_service_account.cleanup_sa.email}"
+}
+
+resource "google_storage_bucket_iam_member" "cleanup_archive_user" {
+  bucket = data.google_storage_bucket.archive.name
+  role   = "roles/storage.objectUser"
+  member = "serviceAccount:${google_service_account.cleanup_sa.email}"
 }
 
 # AI reads derivatives and updates Firestore. It cannot create/delete media or
@@ -239,6 +270,70 @@ resource "google_cloudfunctions2_function" "preservation_processor" {
     event_type            = "google.cloud.storage.object.v1.finalized"
     retry_policy          = "RETRY_POLICY_RETRY"
     service_account_email = google_service_account.preservation_sa.email
+
+    event_filters {
+      attribute = "bucket"
+      value     = data.google_storage_bucket.firebase_media.name
+    }
+  }
+}
+
+# -----------------------------------------------------------------------------
+# Media cleanup source package
+# -----------------------------------------------------------------------------
+
+data "archive_file" "cleanup_source" {
+  type        = "zip"
+  source_dir  = "${path.module}/../../src/functions/media-cleanup"
+  output_path = "${path.module}/media-cleanup-source.zip"
+}
+
+resource "google_storage_bucket_object" "cleanup_source_zip" {
+  name   = "function-build-sources/media-cleanup-${data.archive_file.cleanup_source.output_sha}.zip"
+  bucket = data.google_storage_bucket.uploads_temp.name
+  source = data.archive_file.cleanup_source.output_path
+}
+
+resource "google_cloudfunctions2_function" "media_cleanup" {
+  depends_on = [
+    google_project_iam_member.gcs_pubsub_publisher,
+    google_project_iam_member.cleanup_run_invoker,
+    google_project_iam_member.cleanup_event_receiver,
+    google_storage_bucket_iam_member.cleanup_media_user,
+    google_storage_bucket_iam_member.cleanup_archive_user,
+  ]
+
+  name        = "media-cleanup"
+  location    = var.region
+  description = "Removes the derivatives and archived versions of a photo after its original is deleted."
+
+  build_config {
+    runtime     = "python311"
+    entry_point = "clean_up_media"
+    source {
+      storage_source {
+        bucket = data.google_storage_bucket.uploads_temp.name
+        object = google_storage_bucket_object.cleanup_source_zip.name
+      }
+    }
+  }
+
+  service_config {
+    max_instance_count    = 5
+    available_memory      = "256M"
+    timeout_seconds       = 120
+    service_account_email = google_service_account.cleanup_sa.email
+    environment_variables = {
+      SOURCE_BUCKET  = data.google_storage_bucket.firebase_media.name
+      ARCHIVE_BUCKET = data.google_storage_bucket.archive.name
+    }
+  }
+
+  event_trigger {
+    trigger_region        = var.region
+    event_type            = "google.cloud.storage.object.v1.deleted"
+    retry_policy          = "RETRY_POLICY_RETRY"
+    service_account_email = google_service_account.cleanup_sa.email
 
     event_filters {
       attribute = "bucket"

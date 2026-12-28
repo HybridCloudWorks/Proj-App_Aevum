@@ -1,0 +1,387 @@
+// Contract coverage target: docs/data-contract.md (v1.1.0)
+// Invitations, leaving, ownership handover and paid status.
+const fs = require("node:fs");
+const {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+} = require("@firebase/rules-unit-testing");
+const {
+  arrayRemove,
+  arrayUnion,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
+} = require("firebase/firestore");
+
+const DAY = 24 * 60 * 60 * 1000;
+const familyId = "family-m";
+const otherFamilyId = "family-n";
+const code = "ABCDEFGH23456789";
+let testEnv;
+let failures = 0;
+
+const db = (uid) => testEnv.authenticatedContext(uid).firestore();
+const inDays = (days) => Timestamp.fromMillis(Date.now() + days * DAY);
+
+async function run(name, test) {
+  await testEnv.clearFirestore();
+  await seed();
+  try {
+    await test();
+    console.log(`PASS ${name}`);
+  } catch (error) {
+    failures += 1;
+    console.error(`FAIL ${name}`);
+    console.error(error);
+  }
+}
+
+async function asServer(write) {
+  await testEnv.withSecurityRulesDisabled((context) => write(context.firestore()));
+}
+
+async function seed() {
+  await asServer(async (server) => {
+    const collaborator = (uid, role) =>
+      setDoc(doc(server, "families", familyId, "collaborators", uid), {
+        userId: uid,
+        displayName: uid,
+        role,
+        status: "active",
+        invitedBy: "owner",
+        createdAt: inDays(-10),
+        updatedAt: inDays(-10),
+      });
+    await setDoc(doc(server, "families", familyId), {
+      name: "Rivera",
+      ownerId: "owner",
+      ownerName: "Owner",
+      createdBy: "owner",
+      collaboratorIds: ["owner", "editor", "viewer"],
+      createdAt: inDays(-10),
+      updatedAt: inDays(-10),
+    });
+    await collaborator("editor", "editor");
+    await collaborator("viewer", "viewer");
+    await setDoc(doc(server, "families", otherFamilyId), {
+      name: "Okafor",
+      ownerId: "stranger",
+      createdBy: "stranger",
+      collaboratorIds: ["stranger"],
+      createdAt: inDays(-10),
+      updatedAt: inDays(-10),
+    });
+    await setDoc(doc(server, "family_invitations", code), invitation("viewer", 7, inDays(0)));
+  });
+}
+
+function invitation(role, days, createdAt = serverTimestamp()) {
+  return {
+    familyId,
+    familyName: "Rivera",
+    role,
+    status: "pending",
+    createdBy: "owner",
+    createdAt,
+    expiresAt: inDays(days),
+  };
+}
+
+// The exact batch the iPhone app sends when somebody accepts an invitation.
+function accept(uid, overrides = {}) {
+  const store = db(uid);
+  const batch = writeBatch(store);
+  const target = overrides.familyId || familyId;
+  const invitationId = overrides.code || code;
+  if (!overrides.skipInvitation) {
+    batch.update(doc(store, "family_invitations", invitationId), {
+      status: "accepted",
+      acceptedBy: uid,
+      acceptedAt: serverTimestamp(),
+    });
+  }
+  if (!overrides.skipFamily) {
+    batch.update(doc(store, "families", target), {
+      collaboratorIds: arrayUnion(...(overrides.add || [uid])),
+      updatedAt: serverTimestamp(),
+      ...overrides.family,
+    });
+  }
+  if (!overrides.skipCollaborator) {
+    batch.set(doc(store, "families", target, "collaborators", uid), {
+      userId: uid,
+      displayName: "New Relative",
+      role: "viewer",
+      status: "active",
+      invitedBy: "owner",
+      invitationId,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      ...overrides.collaborator,
+    });
+  }
+  return batch.commit();
+}
+
+function handOver(from, to, overrides = {}) {
+  const store = db(from);
+  const batch = writeBatch(store);
+  batch.update(doc(store, "families", familyId), {
+    ownerId: to,
+    ownerName: to,
+    updatedAt: serverTimestamp(),
+    ...overrides.family,
+  });
+  if (!overrides.keepNewOwnerRole) {
+    batch.delete(doc(store, "families", familyId, "collaborators", to));
+  }
+  if (!overrides.dropOldOwner) {
+    batch.set(doc(store, "families", familyId, "collaborators", from), {
+      userId: from,
+      displayName: from,
+      role: "editor",
+      status: "active",
+      invitedBy: from,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  return batch.commit();
+}
+
+function leave(uid, overrides = {}) {
+  const store = db(uid);
+  const batch = writeBatch(store);
+  batch.update(doc(store, "families", familyId), {
+    collaboratorIds: arrayRemove(overrides.remove || uid),
+    updatedAt: serverTimestamp(),
+  });
+  if (!overrides.keepRole) {
+    batch.delete(doc(store, "families", familyId, "collaborators", uid));
+  }
+  return batch.commit();
+}
+
+async function main() {
+  testEnv = await initializeTestEnvironment({
+    projectId: process.env.GCLOUD_PROJECT || "demo-aevum",
+    firestore: { rules: fs.readFileSync("firestore.rules", "utf8") },
+  });
+
+  // ---- Creating, reading and withdrawing invitations ----------------------
+  await run("only the owner creates invitations", async () => {
+    const create = (uid, id, data) =>
+      setDoc(doc(db(uid), "family_invitations", id), data);
+    await assertSucceeds(create("owner", "0000111122223333", invitation("editor", 7)));
+    await assertFails(
+      create("editor", "1000111122223333", { ...invitation("viewer", 7), createdBy: "editor" }),
+    );
+    await assertFails(
+      create("stranger", "2000111122223333", { ...invitation("viewer", 7), createdBy: "stranger" }),
+    );
+  });
+
+  await run("invitations are constrained in code, role, life and fields", async () => {
+    const create = (id, data) =>
+      setDoc(doc(db("owner"), "family_invitations", id), data);
+    await assertFails(create("SHORT", invitation("viewer", 7)));
+    await assertFails(create("0000111122223333", invitation("owner", 7)));
+    await assertFails(create("0000111122223333", invitation("viewer", 30)));
+    await assertFails(create("0000111122223333", invitation("viewer", -1)));
+    await assertFails(create("0000111122223333", { ...invitation("viewer", 7), familyName: "Bank" }));
+    await assertFails(create("0000111122223333", { ...invitation("viewer", 7), extra: true }));
+    await assertFails(create("0000111122223333", { ...invitation("viewer", 7), status: "accepted" }));
+  });
+
+  await run("a pending code can be read by its holder but never listed", async () => {
+    await assertSucceeds(getDoc(doc(db("newcomer"), "family_invitations", code)));
+    await assertFails(
+      getDoc(doc(testEnv.unauthenticatedContext().firestore(), "family_invitations", code)),
+    );
+    const listFor = (uid) =>
+      getDocs(
+        query(collection(db(uid), "family_invitations"), where("familyId", "==", familyId)),
+      );
+    await assertFails(listFor("newcomer"));
+    await assertFails(listFor("editor"));
+    await assertSucceeds(listFor("owner"));
+  });
+
+  await run("only the owner withdraws an invitation, and it then stops working", async () => {
+    await assertFails(deleteDoc(doc(db("editor"), "family_invitations", code)));
+    await assertSucceeds(deleteDoc(doc(db("owner"), "family_invitations", code)));
+    await assertFails(accept("newcomer"));
+  });
+
+  // ---- Accepting ----------------------------------------------------------
+  await run("accepting gives exactly the invited role", async () => {
+    await assertFails(getDoc(doc(db("newcomer"), "families", familyId)));
+    await assertSucceeds(accept("newcomer"));
+    await assertSucceeds(getDoc(doc(db("newcomer"), "families", familyId)));
+    await assertFails(
+      setDoc(doc(db("newcomer"), "family_members", "person"), {
+        familyId,
+        createdBy: "newcomer",
+        name: "Denied",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await run("a code works once", async () => {
+    await assertSucceeds(accept("newcomer"));
+    await assertFails(accept("second"));
+    await assertFails(getDoc(doc(db("second"), "family_invitations", code)));
+  });
+
+  await run("an expired code does not work", async () => {
+    await asServer((server) =>
+      updateDoc(doc(server, "family_invitations", code), { expiresAt: inDays(-1) }),
+    );
+    await assertFails(getDoc(doc(db("newcomer"), "family_invitations", code)));
+    await assertFails(accept("newcomer"));
+  });
+
+  await run("accepting cannot be bent into something else", async () => {
+    await assertFails(accept("newcomer", { collaborator: { role: "editor" } }));
+    await assertFails(accept("newcomer", { collaborator: { invitedBy: "newcomer" } }));
+    await assertFails(accept("newcomer", { family: { ownerId: "newcomer" } }));
+    await assertFails(accept("newcomer", { family: { name: "Mine" } }));
+    await assertFails(accept("newcomer", { add: ["newcomer", "friend"] }));
+    await assertFails(accept("newcomer", { familyId: otherFamilyId }));
+    await assertFails(accept("newcomer", { skipInvitation: true }));
+    await assertFails(accept("newcomer", { skipCollaborator: true }));
+    await assertFails(accept("newcomer", { skipFamily: true }));
+    await assertFails(accept("newcomer", { skipFamily: true, skipCollaborator: true }));
+  });
+
+  await run("a viewer cannot use a code to change their own role", async () => {
+    await asServer((server) =>
+      updateDoc(doc(server, "family_invitations", code), { role: "editor" }),
+    );
+    await assertFails(accept("viewer", { collaborator: { role: "editor" } }));
+  });
+
+  await run("a used code does not let a removed person back in", async () => {
+    await assertSucceeds(accept("newcomer"));
+    const store = db("owner");
+    const batch = writeBatch(store);
+    batch.update(doc(store, "families", familyId), {
+      collaboratorIds: arrayRemove("newcomer"),
+      updatedAt: serverTimestamp(),
+    });
+    batch.delete(doc(store, "families", familyId, "collaborators", "newcomer"));
+    await assertSucceeds(batch.commit());
+    await assertFails(getDoc(doc(db("newcomer"), "families", familyId)));
+    await assertFails(accept("newcomer"));
+    await assertFails(accept("newcomer", { skipInvitation: true }));
+  });
+
+  // ---- Seeing who has access, and leaving ---------------------------------
+  await run("everyone in the family sees who has access, outsiders do not", async () => {
+    const people = (uid) =>
+      getDocs(collection(db(uid), "families", familyId, "collaborators"));
+    await assertSucceeds(people("viewer"));
+    await assertSucceeds(people("owner"));
+    await assertFails(people("stranger"));
+  });
+
+  await run("a collaborator can leave but only for themselves", async () => {
+    await assertFails(leave("viewer", { remove: "editor" }));
+    await assertFails(leave("viewer", { keepRole: true }));
+    await assertFails(leave("owner"));
+    await assertSucceeds(leave("viewer"));
+    await assertFails(getDoc(doc(db("viewer"), "families", familyId)));
+  });
+
+  // ---- Ownership handover -------------------------------------------------
+  await run("the owner can hand the archive to an active relative", async () => {
+    await assertSucceeds(handOver("owner", "viewer"));
+    await assertSucceeds(
+      updateDoc(doc(db("viewer"), "families", familyId), {
+        name: "Renamed by the new owner",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    // The old owner is now an editor: content yes, membership no.
+    await assertSucceeds(
+      setDoc(doc(db("owner"), "family_members", "person"), {
+        familyId,
+        createdBy: "owner",
+        name: "Allowed",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(deleteDoc(doc(db("owner"), "families", familyId)));
+    await assertSucceeds(leave("owner"));
+  });
+
+  await run("a handover is all or nothing, and only the owner's to make", async () => {
+    await assertFails(handOver("owner", "stranger"));
+    await assertFails(handOver("editor", "editor"));
+    await assertFails(handOver("editor", "viewer"));
+    await assertFails(handOver("owner", "viewer", { keepNewOwnerRole: true }));
+    await assertFails(handOver("owner", "viewer", { dropOldOwner: true }));
+    await assertFails(handOver("owner", "viewer", { family: { createdBy: "viewer" } }));
+  });
+
+  // ---- Paid status --------------------------------------------------------
+  await run("nobody can grant their own family a paid plan", async () => {
+    for (const uid of ["owner", "editor"]) {
+      await assertFails(
+        updateDoc(doc(db(uid), "families", familyId), {
+          plan: "family",
+          updatedAt: serverTimestamp(),
+        }),
+      );
+      await assertFails(
+        setDoc(doc(db(uid), "family_entitlements", familyId), { plan: "family" }),
+      );
+    }
+    await assertFails(
+      setDoc(doc(db("fresh"), "families", "family-fresh"), {
+        name: "Fresh",
+        ownerId: "fresh",
+        createdBy: "fresh",
+        collaboratorIds: ["fresh"],
+        plan: "family",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await run("a family sees its own paid plan and no other", async () => {
+    await asServer((server) =>
+      setDoc(doc(server, "family_entitlements", familyId), { plan: "family" }),
+    );
+    await assertSucceeds(getDoc(doc(db("viewer"), "family_entitlements", familyId)));
+    await assertFails(getDoc(doc(db("stranger"), "family_entitlements", familyId)));
+  });
+
+  await testEnv.cleanup();
+  if (failures > 0) {
+    console.error(`${failures} membership rules test(s) failed.`);
+    process.exitCode = 1;
+  } else {
+    console.log("All membership rules tests passed.");
+  }
+}
+
+main().catch(async (error) => {
+  console.error(error);
+  if (testEnv) await testEnv.cleanup();
+  process.exitCode = 1;
+});

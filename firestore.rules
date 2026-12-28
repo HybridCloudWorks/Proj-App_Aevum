@@ -1,4 +1,4 @@
-// Canonical schema and authorization semantics: docs/data-contract.md (v1.0.0)
+// Canonical schema and authorization semantics: docs/data-contract.md (v1.1.0)
 rules_version = '2';
 
 service cloud.firestore {
@@ -23,6 +23,18 @@ service cloud.firestore {
 
     function collaboratorDoc(familyId, userId) {
       return get(/databases/$(database)/documents/families/$(familyId)/collaborators/$(userId));
+    }
+
+    function collaboratorAfter(familyId, userId) {
+      return getAfter(/databases/$(database)/documents/families/$(familyId)/collaborators/$(userId));
+    }
+
+    function collaboratorExists(familyId, userId) {
+      return exists(/databases/$(database)/documents/families/$(familyId)/collaborators/$(userId));
+    }
+
+    function collaboratorExistsAfter(familyId, userId) {
+      return existsAfter(/databases/$(database)/documents/families/$(familyId)/collaborators/$(userId));
     }
 
     function isFamilyOwner(familyId) {
@@ -56,6 +68,145 @@ service cloud.firestore {
       return request.resource.data.ownerId == resource.data.ownerId &&
         request.resource.data.createdBy == resource.data.createdBy &&
         request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    // Clients may only write these fields. A paid plan, a storage limit or any
+    // other server decision therefore can never be granted from a phone.
+    function familyCreateKeysValid() {
+      return request.resource.data.keys().hasOnly([
+        'name',
+        'description',
+        'ownerId',
+        'ownerName',
+        'createdBy',
+        'collaboratorIds',
+        'memberCount',
+        'createdAt',
+        'updatedAt'
+      ]);
+    }
+
+    function familyChangesOnly(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // The owner hands the archive to an active collaborator. The same batch
+    // must turn the old owner into an editor and drop the new owner's role
+    // document, so there is never a moment with two owners or none.
+    function ownershipHandoverValid(familyId) {
+      let newOwner = request.resource.data.ownerId;
+      let oldOwner = resource.data.ownerId;
+      return newOwner != oldOwner &&
+        request.resource.data.createdBy == resource.data.createdBy &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.collaboratorIds == resource.data.collaboratorIds &&
+        newOwner in resource.data.collaboratorIds &&
+        collaboratorDoc(familyId, newOwner).data.status == 'active' &&
+        !collaboratorExistsAfter(familyId, newOwner) &&
+        collaboratorAfter(familyId, oldOwner).data.role == 'editor' &&
+        collaboratorAfter(familyId, oldOwner).data.status == 'active';
+    }
+
+    // True only in the batch that spends a pending, unexpired invitation to
+    // this family for the caller. A code works once.
+    function invitationRedeemed(code, familyId) {
+      let before = get(/databases/$(database)/documents/family_invitations/$(code)).data;
+      let after = getAfter(/databases/$(database)/documents/family_invitations/$(code)).data;
+      return before.familyId == familyId &&
+        before.status == 'pending' &&
+        before.expiresAt > request.time &&
+        after.status == 'accepted' &&
+        after.acceptedBy == request.auth.uid;
+    }
+
+    function familyJoinValid(familyId) {
+      return isSignedIn() &&
+        !(request.auth.uid in resource.data.collaboratorIds) &&
+        !collaboratorExists(familyId, request.auth.uid) &&
+        request.resource.data.collaboratorIds ==
+          resource.data.collaboratorIds.concat([request.auth.uid]) &&
+        familyChangesOnly(['collaboratorIds', 'updatedAt']) &&
+        request.resource.data.updatedAt == request.time &&
+        invitationRedeemed(
+          collaboratorAfter(familyId, request.auth.uid).data.invitationId,
+          familyId
+        );
+    }
+
+    function familyLeaveValid(familyId) {
+      return isSignedIn() &&
+        request.auth.uid != resource.data.ownerId &&
+        request.auth.uid in resource.data.collaboratorIds &&
+        request.resource.data.collaboratorIds ==
+          resource.data.collaboratorIds.removeAll([request.auth.uid]) &&
+        familyChangesOnly(['collaboratorIds', 'updatedAt']) &&
+        !collaboratorExistsAfter(familyId, request.auth.uid);
+    }
+
+    function collaboratorJoinValid(familyId, userId) {
+      let invitation = get(/databases/$(database)/documents/family_invitations/$(request.resource.data.invitationId)).data;
+      return isSignedIn() &&
+        request.auth.uid == userId &&
+        request.resource.data.keys().hasOnly([
+          'userId',
+          'displayName',
+          'role',
+          'status',
+          'invitedBy',
+          'invitationId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        request.resource.data.userId == userId &&
+        request.resource.data.displayName is string &&
+        request.resource.data.displayName.size() <= 100 &&
+        request.resource.data.status == 'active' &&
+        request.resource.data.role == invitation.role &&
+        request.resource.data.invitedBy == invitation.createdBy &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time &&
+        userId in familyAfter(familyId).data.collaboratorIds &&
+        invitationRedeemed(request.resource.data.invitationId, familyId);
+    }
+
+    function invitationCreateValid(code) {
+      return isFamilyOwner(request.resource.data.familyId) &&
+        code.matches('^[0-9A-HJKMNP-TV-Z]{16}$') &&
+        request.resource.data.keys().hasOnly([
+          'familyId',
+          'familyName',
+          'role',
+          'status',
+          'createdBy',
+          'createdAt',
+          'expiresAt'
+        ]) &&
+        request.resource.data.familyName ==
+          familyDoc(request.resource.data.familyId).data.name &&
+        collaboratorRoleValid() &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.expiresAt is timestamp &&
+        request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(8, 'd');
+    }
+
+    function invitationAcceptValid() {
+      return isSignedIn() &&
+        resource.data.status == 'pending' &&
+        resource.data.expiresAt > request.time &&
+        request.resource.data.status == 'accepted' &&
+        request.resource.data.acceptedBy == request.auth.uid &&
+        request.resource.data.acceptedAt == request.time &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'acceptedBy',
+          'acceptedAt'
+        ]) &&
+        !(request.auth.uid in familyDoc(resource.data.familyId).data.collaboratorIds) &&
+        request.auth.uid in familyAfter(resource.data.familyId).data.collaboratorIds &&
+        collaboratorExistsAfter(resource.data.familyId, request.auth.uid);
     }
 
     function collaboratorRoleValid() {
@@ -189,34 +340,49 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         request.resource.data.ownerId == request.auth.uid &&
         request.resource.data.createdBy == request.auth.uid &&
-        request.resource.data.collaboratorIds == [request.auth.uid];
+        request.resource.data.collaboratorIds == [request.auth.uid] &&
+        familyCreateKeysValid();
 
       allow update: if isAdmin() || (
         isSignedIn() &&
         request.auth.uid == resource.data.ownerId &&
         familyIdentityUnchanged() &&
-        resource.data.ownerId in request.resource.data.collaboratorIds
+        resource.data.ownerId in request.resource.data.collaboratorIds &&
+        familyChangesOnly([
+          'name',
+          'description',
+          'ownerName',
+          'memberCount',
+          'collaboratorIds',
+          'updatedAt'
+        ])
+      ) || (
+        isSignedIn() &&
+        request.auth.uid == resource.data.ownerId &&
+        familyChangesOnly(['ownerId', 'ownerName', 'updatedAt']) &&
+        ownershipHandoverValid(familyId)
       ) || (
         canWriteFamily(familyId) &&
         request.auth.uid != resource.data.ownerId &&
-        familyIdentityUnchanged() &&
-        request.resource.data.collaboratorIds == resource.data.collaboratorIds
-      );
+        familyChangesOnly(['name', 'description', 'memberCount', 'updatedAt'])
+      ) || familyJoinValid(familyId) || familyLeaveValid(familyId);
 
       allow delete: if isAdmin() ||
         (isSignedIn() && request.auth.uid == resource.data.ownerId);
 
       match /collaborators/{userId} {
-        allow read: if isAdmin() ||
-          isFamilyOwner(familyId) ||
+        // Everyone in a family can see who else has access to it.
+        allow read: if canReadFamily(familyId) ||
           (isSignedIn() && request.auth.uid == userId);
 
-        allow create: if (isAdmin() || isFamilyOwner(familyId)) &&
+        allow create: if (
+          (isAdmin() || isFamilyOwner(familyId)) &&
           request.resource.data.userId == userId &&
           request.resource.data.invitedBy == request.auth.uid &&
           collaboratorRoleValid() &&
           collaboratorStatusValid() &&
-          collaboratorMembershipConsistent(familyId, userId);
+          collaboratorMembershipConsistent(familyId, userId)
+        ) || collaboratorJoinValid(familyId, userId);
 
         allow update: if (isAdmin() || isFamilyOwner(familyId)) &&
           request.resource.data.userId == resource.data.userId &&
@@ -225,9 +391,40 @@ service cloud.firestore {
           collaboratorStatusValid() &&
           collaboratorMembershipConsistent(familyId, userId);
 
-        allow delete: if (isAdmin() || isFamilyOwner(familyId)) &&
-          !(userId in familyAfter(familyId).data.collaboratorIds);
+        // Removal, leaving, or the new owner's role document in a handover.
+        allow delete: if (
+            isAdmin() ||
+            isFamilyOwner(familyId) ||
+            (isSignedIn() && request.auth.uid == userId)
+          ) && (
+            !(userId in familyAfter(familyId).data.collaboratorIds) ||
+            familyAfter(familyId).data.ownerId == userId
+          );
       }
+    }
+
+    // -----------------------------------------------------------------------
+    // Invitations. The document ID is the secret code: whoever holds a pending
+    // one can read it and join once. Only the family owner can list them.
+    // -----------------------------------------------------------------------
+    match /family_invitations/{code} {
+      allow get: if isAdmin() || (isSignedIn() && (
+        (resource.data.status == 'pending' && resource.data.expiresAt > request.time) ||
+        resource.data.acceptedBy == request.auth.uid ||
+        isFamilyOwner(resource.data.familyId)
+      ));
+      allow list: if isAdmin() || isFamilyOwner(resource.data.familyId);
+      allow create: if isSignedIn() && invitationCreateValid(code);
+      allow update: if invitationAcceptValid();
+      allow delete: if isAdmin() || isFamilyOwner(resource.data.familyId);
+    }
+
+    // -----------------------------------------------------------------------
+    // What a family has paid for. Written by the server only.
+    // -----------------------------------------------------------------------
+    match /family_entitlements/{familyId} {
+      allow read: if canReadFamily(familyId);
+      allow write: if false;
     }
 
     // -----------------------------------------------------------------------

@@ -1,4 +1,4 @@
-// Canonical object paths and ownership semantics: docs/data-contract.md (v1.0.0)
+// Canonical object paths and ownership semantics: docs/data-contract.md (v1.1.0)
 rules_version = '2';
 
 service firebase.storage {
