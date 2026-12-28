@@ -37,18 +37,29 @@ shoot() {
   fi
 }
 
+# Every screen, in Apple's light mode and then in its dark mode. Vision Pro has
+# neither: its windows are glass.
+every_screen() {
+  local ending="${1:-}"
+  shoot "1-sign-in$ending" -demo-signed-out
+  shoot "2-welcome$ending" -demo-new
+  shoot "13-home$ending" -demo-screen home
+  shoot "3-photos$ending" -demo-screen photos
+  shoot "4-tree$ending" -demo-screen tree
+  shoot "5-person$ending" -demo-screen person
+  shoot "6-photo$ending" -demo-screen photo
+  shoot "7-sharing$ending" -demo-screen sharing
+  shoot "11-export$ending" -demo-screen export
+  shoot "14-search$ending" -demo-screen search
+}
+
 setting ui "$device" appearance light
-shoot 1-sign-in -demo-signed-out
-shoot 2-welcome -demo-new
-shoot 3-photos -demo-screen photos
-shoot 4-tree -demo-screen tree
-shoot 5-person -demo-screen person
-shoot 6-photo -demo-screen photo
-shoot 7-sharing -demo-screen sharing
-shoot 11-export -demo-screen export
-setting ui "$device" appearance dark
-shoot 8-tree-dark -demo-screen tree
+every_screen
+if xcrun simctl ui "$device" appearance dark 2>/dev/null; then
+  every_screen -dark
+fi
 setting ui "$device" content_size accessibility-large
 shoot 9-tree-large-text -demo-screen tree
+shoot 15-home-large-text -demo-screen home
 setting ui "$device" content_size large
 setting ui "$device" appearance light
