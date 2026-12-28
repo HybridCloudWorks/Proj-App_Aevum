@@ -19,13 +19,18 @@ struct FamilyView: View {
     var body: some View {
         Group {
             if isWide, !session.people.isEmpty {
-                NavigationSplitView {
+                // The list always stands next to the tree. Its title and the button that
+                // hides it would end up under the tabs on an iPad mini.
+                NavigationSplitView(columnVisibility: .constant(.all)) {
                     list
                         .navigationTitle("People")
-                        .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 380)
+                        .toolbar(removing: .title)
+                        .toolbar(removing: .sidebarToggle)
+                        .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 340)
                 } detail: {
                     stack
                 }
+                .navigationSplitViewStyle(.balanced)
             } else {
                 stack
             }
