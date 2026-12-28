@@ -76,16 +76,30 @@ struct LifeFacts {
     }
 
     /// The words in the names of people, places and organizations.
+    ///
+    /// Apple's tagger doesn't know every name, and on some devices it knows none until its
+    /// model is there. So a capital inside a sentence counts as a name too, except in
+    /// German, which writes every noun that way.
     private static func names(in text: String) -> Set<String> {
-        let tagger = NLTagger(tagSchemes: [.nameType])
+        let tagger = NLTagger(tagSchemes: [.nameType, .language])
         tagger.string = text
-        var found = ""
+        let isGerman = tagger.dominantLanguage == .german
+        var found: [Substring] = []
+        var isFirst = true
         tagger.enumerateTags(
             in: text.startIndex..<text.endIndex, unit: .word, scheme: .nameType, options: [.omitPunctuation, .omitWhitespace]
         ) { tag, range in
-            if let tag, [.personalName, .placeName, .organizationName].contains(tag) { found += " \(text[range])" }
+            let word = text[range]
+            let hasCapital = word.first?.isUppercase == true
+            if let tag, [.personalName, .placeName, .organizationName].contains(tag) {
+                found.append(word)
+            } else if hasCapital, !isFirst, !isGerman, word != "I" {
+                found.append(word)
+            }
+            isFirst = false
             return true
         }
-        return words(found)
+        // What is left of "Arthur's".
+        return words(found.joined(separator: " ")).subtracting(["s"])
     }
 }

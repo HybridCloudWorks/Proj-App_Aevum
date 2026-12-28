@@ -49,6 +49,8 @@ final class OnDeviceTests: XCTestCase {
         XCTAssertFalse(facts.isSupported("Arthur Marsh was born in Whitby in 1931.", by: [1]))
         XCTAssertFalse(facts.isSupported("He was one of 7 children.", by: [1]))
         XCTAssertFalse(facts.isSupported("In 1928 Arthur Marsh met Winston Churchill in London.", by: [1]))
+        XCTAssertFalse(facts.isSupported("Arthur was a friend of Gwendolyn.", by: [1]))
+        XCTAssertTrue(facts.isSupported("With Ines Marsh, Arthur had Clara, and she was Arthur’s only child.", by: [2, 3]))
     }
 
     func testFactsStayShort() {
