@@ -25,8 +25,6 @@ const required = [
   "families|COLLECTION|collaboratorIds:CONTAINS|updatedAt:DESCENDING",
   "families|COLLECTION|ownerId:ASCENDING|updatedAt:DESCENDING",
   "media_items|COLLECTION|familyId:ASCENDING|createdAt:DESCENDING",
-  "ai_tasks|COLLECTION|userId:ASCENDING|createdAt:DESCENDING",
-  "ai_tasks|COLLECTION|userId:ASCENDING|status:ASCENDING|createdAt:DESCENDING",
   "albums|COLLECTION|familyId:ASCENDING|updatedAt:DESCENDING",
 ];
 

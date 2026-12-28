@@ -1,4 +1,4 @@
-// Contract coverage target: docs/data-contract.md (v1.1.0)
+// Contract coverage target: docs/data-contract.md (v2.0.0)
 const fs = require("node:fs");
 const {
   assertFails,
@@ -432,8 +432,8 @@ async function main() {
     );
   });
 
-  await run("AI tasks are user-scoped and identity is immutable", async () => {
-    await assertSucceeds(
+  await run("the retired AI collection and requests are denied", async () => {
+    await assertFails(
       setDoc(doc(owner.firestore(), "ai_tasks", "owner-task"), {
         userId: ownerId,
         status: "pending",
@@ -441,29 +441,14 @@ async function main() {
         updatedAt: "task-created",
       }),
     );
-    await assertFails(
-      getDoc(doc(outsider.firestore(), "ai_tasks", "owner-task")),
-    );
-    await assertFails(
-      setDoc(doc(outsider.firestore(), "ai_tasks", "spoofed-task"), {
-        userId: ownerId,
-        status: "pending",
-        createdAt: "attempted",
-        updatedAt: "attempted",
-      }),
-    );
-    await assertFails(
-      updateDoc(doc(outsider.firestore(), "ai_tasks", "owner-task"), {
-        status: "completed",
-        updatedAt: "outsider-attempt",
-      }),
-    );
-    await assertFails(
-      updateDoc(doc(owner.firestore(), "ai_tasks", "owner-task"), {
-        userId: outsiderId,
-        updatedAt: "attempted-transfer",
-      }),
-    );
+    for (const aiStatus of ["pending", "restoration_pending"]) {
+      await assertFails(
+        updateDoc(doc(owner.firestore(), "media_items", "seeded-media"), {
+          aiStatus,
+          updatedAt: "ai-request",
+        }),
+      );
+    }
   });
 
   await run("audit and undeclared collections deny client access", async () => {
@@ -640,26 +625,15 @@ async function main() {
     await assertSucceeds(deleteObject(ref(owner.storage(), profilePath)));
   });
 
-  await run("AI staging objects are user-scoped and constrained", async () => {
+  await run("the retired AI staging path is denied", async () => {
     const stagingPath = "ai-processing/owner/task-a/input.jpg";
     await assertFails(
-      uploadBytes(
-        ref(outsider.storage(), stagingPath),
-        new Uint8Array([1, 2, 3]),
-        { contentType: "image/jpeg" },
-      ),
-    );
-    await assertSucceeds(
       uploadBytes(
         ref(owner.storage(), stagingPath),
         new Uint8Array([1, 2, 3]),
         { contentType: "image/jpeg" },
       ),
     );
-    await assertFails(getBytes(ref(outsider.storage(), stagingPath)));
-    await assertSucceeds(getBytes(ref(owner.storage(), stagingPath)));
-    await assertFails(deleteObject(ref(outsider.storage(), stagingPath)));
-    await assertSucceeds(deleteObject(ref(owner.storage(), stagingPath)));
   });
 
   await run("managed public assets require authentication to read and admin to write", async () => {

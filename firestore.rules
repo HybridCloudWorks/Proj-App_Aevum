@@ -1,4 +1,4 @@
-// Canonical schema and authorization semantics: docs/data-contract.md (v1.1.0)
+// Canonical schema and authorization semantics: docs/data-contract.md (v2.0.0)
 rules_version = '2';
 
 service cloud.firestore {
@@ -289,27 +289,6 @@ service cloud.firestore {
         ]);
     }
 
-    function mediaAnalysisRequestValid() {
-      return resource.data.status == 'processed' &&
-        request.resource.data.status == resource.data.status &&
-        request.resource.data.aiStatus == 'pending' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'aiStatus',
-          'updatedAt'
-        ]);
-    }
-
-    function mediaRestorationRequestValid() {
-      return resource.data.status == 'processed' &&
-        request.resource.data.status == resource.data.status &&
-        request.resource.data.aiStatus == 'restoration_pending' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'aiStatus',
-          'restorationParams',
-          'updatedAt'
-        ]);
-    }
-
     // -----------------------------------------------------------------------
     // User profiles
     // -----------------------------------------------------------------------
@@ -462,9 +441,7 @@ service cloud.firestore {
         (
           mediaUploadFinalizationValid() ||
           mediaUploadFailureValid() ||
-          mediaContentUpdateValid() ||
-          mediaAnalysisRequestValid() ||
-          mediaRestorationRequestValid()
+          mediaContentUpdateValid()
         );
 
       allow delete: if canWriteFamily(resource.data.familyId);
@@ -484,29 +461,6 @@ service cloud.firestore {
         familyScopedIdentityUnchanged();
 
       allow delete: if canWriteFamily(resource.data.familyId);
-    }
-
-    // -----------------------------------------------------------------------
-    // User-scoped AI task state. Trusted workers use server credentials/IAM.
-    // -----------------------------------------------------------------------
-    match /ai_tasks/{taskId} {
-      allow read: if isAdmin() ||
-        (isSignedIn() && request.auth.uid == resource.data.userId);
-
-      allow create: if isSignedIn() &&
-        request.resource.data.userId == request.auth.uid;
-
-      allow update: if isSignedIn() &&
-        request.auth.uid == resource.data.userId &&
-        request.resource.data.userId == resource.data.userId &&
-        request.resource.data.createdAt == resource.data.createdAt &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status',
-          'updatedAt'
-        ]);
-
-      allow delete: if isAdmin() ||
-        (isSignedIn() && request.auth.uid == resource.data.userId);
     }
 
     // -----------------------------------------------------------------------

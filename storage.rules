@@ -1,4 +1,4 @@
-// Canonical object paths and ownership semantics: docs/data-contract.md (v1.1.0)
+// Canonical object paths and ownership semantics: docs/data-contract.md (v2.0.0)
 rules_version = '2';
 
 service firebase.storage {
@@ -102,19 +102,6 @@ service firebase.storage {
         imageWithinLimit();
       allow update: if false;
       allow delete: if canWriteFamily(familyId);
-    }
-
-    // User-owned AI staging area. Trusted workers may use IAM/server SDKs.
-    match /ai-processing/{userId}/{taskId}/{fileName} {
-      allow read: if isAdmin() ||
-        (isSignedIn() && request.auth.uid == userId);
-      allow create: if isSignedIn() &&
-        request.auth.uid == userId &&
-        isSupportedImage() &&
-        imageWithinLimit();
-      allow update: if false;
-      allow delete: if isAdmin() ||
-        (isSignedIn() && request.auth.uid == userId);
     }
 
     // Managed app assets
