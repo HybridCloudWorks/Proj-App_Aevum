@@ -39,8 +39,9 @@ enum StorageAllowance {
         plan?.isActive() == true ? withPlan : free
     }
 
-    /// "412 MB" or "25 GB", the way the Files app writes it.
+    /// "412 MB" or "25 GB", the way the Files app writes it, kept on one line.
     static func text(_ bytes: Int) -> String {
         Int64(bytes).formatted(.byteCount(style: .file, spellsOutZero: false))
+            .replacingOccurrences(of: " ", with: "\u{00A0}")
     }
 }

@@ -126,6 +126,11 @@ final class SessionTests: XCTestCase {
         await eventually("it is back at the limit") { session.usedBytes == StorageAllowance.free }
     }
 
+    func testSpaceReadsTheWayPeopleSayIt() {
+        XCTAssertEqual(StorageAllowance.text(StorageAllowance.free), "1\u{00A0}GB")
+        XCTAssertEqual(StorageAllowance.text(StorageAllowance.withPlan), "25\u{00A0}GB")
+    }
+
     func testTheServerHasTheLastWordOnSpace() async throws {
         let session = try await startFamily()
         // The backend knows it is full before this phone does.
