@@ -79,6 +79,19 @@ final class EmulatorJourneyTests: XCTestCase {
         }
     }
 
+    /// What this device already knows can show first, so this waits for the server's own answer.
+    private func assertRefusedReading<Value>(
+        _ what: String, _ values: AsyncThrowingStream<Value, Error>, line: UInt = #line
+    ) async {
+        let reading = Task { for try await _ in values {} }
+        let patience = Task {
+            try await Task.sleep(for: .seconds(15))
+            reading.cancel()
+        }
+        await assertRefused(.notAllowed, what, line: line) { try await reading.value }
+        patience.cancel()
+    }
+
     /// Reads or writes as the server would. The word "owner" gets past the rules in
     /// Google's emulator, and only there.
     private func ask(_ method: String, _ path: String, _ fields: [String: Any]? = nil) async throws -> [String: Any] {
@@ -269,15 +282,11 @@ final class EmulatorJourneyTests: XCTestCase {
         // Theo cannot see anything until he uses the code, and then only look.
         step("Theo joins")
         let theo = try await signIn("theo", to: backend)
-        await assertRefused(.notAllowed, "reading a stranger's tree") {
-            for try await _ in backend.people(in: family, for: theo) { return }
-        }
+        await assertRefusedReading("reading a stranger's tree", backend.people(in: family, for: theo))
         await assertRefused(.notAllowed, "opening a stranger's photo") {
             _ = try await backend.imageData(at: photo.originalPath!)
         }
-        await assertRefused(.notAllowed, "seeing what a stranger pays for") {
-            for try await _ in backend.plan(of: family) { return }
-        }
+        await assertRefusedReading("seeing what a stranger pays for", backend.plan(of: family))
         await assertRefused(.notAllowed, "paying for a stranger's family") {
             try await backend.claim("signed.by.apple", for: family, by: theo)
         }
@@ -298,10 +307,8 @@ final class EmulatorJourneyTests: XCTestCase {
         XCTAssertEqual(shared?.payerID, elena.id)
         let known = try await first("the tree", in: backend.people(in: family, for: theo)) { !$0.isEmpty }
         XCTAssertFalse(known.contains { $0.id == secretID }, "The server keeps them back")
-        await assertRefused(.notAllowed, "asking for everybody, hidden people included") {
-            let pretending = Account(id: elena.id, displayName: "")
-            for try await _ in backend.people(in: family, for: pretending) { return }
-        }
+        let pretending = Account(id: elena.id, displayName: "")
+        await assertRefusedReading("asking for everybody, hidden people included", backend.people(in: family, for: pretending))
         let seen = try await backend.imageData(at: XCTUnwrap(photo.originalPath))
         XCTAssertEqual(seen, image.data)
         await assertRefused(.notAllowed, "a viewer adding a photo") {
