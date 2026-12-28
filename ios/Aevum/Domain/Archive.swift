@@ -96,6 +96,8 @@ struct Photo: Identifiable, Hashable, Sendable {
     var addedAt: Date
     var addedBy: String
     var status: Status = .uploaded
+    /// What the original takes up. Zero for photos from before anything was counted.
+    var bytes = 0
     var originalPath: String?
     var displayPath: String?
     var thumbnailPath: String?

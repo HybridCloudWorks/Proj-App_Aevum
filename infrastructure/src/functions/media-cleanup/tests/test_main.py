@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import Mock, call
 
 from google.api_core.exceptions import NotFound
+from google.events.cloud.firestore import DocumentEventData
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "main.py"
 spec = importlib.util.spec_from_file_location("media_cleanup", MODULE_PATH)
@@ -18,6 +19,18 @@ class CloudEvent(dict):
     def __init__(self, name, bucket="demo-media"):
         super().__init__(id="event-1")
         self.data = {"bucket": bucket, "name": name}
+
+
+class RecordDeleted(dict):
+    """What Firestore sends, in the form it sends it."""
+
+    def __init__(self, path="media_items/media-a", family_id="family-a"):
+        super().__init__(id="event-2")
+        fields = {} if family_id is None else {"familyId": {"string_value": family_id}}
+        name = f"projects/demo/databases/(default)/documents/{path}"
+        self.data = DocumentEventData.serialize(
+            DocumentEventData({"old_value": {"name": name, "fields": fields}})
+        )
 
 
 class MediaCleanupTest(unittest.TestCase):
@@ -72,10 +85,40 @@ class MediaCleanupTest(unittest.TestCase):
         cleanup.clean_up_media(CloudEvent(ORIGINAL, bucket="demo-archive"))
         self.client.list_blobs.assert_not_called()
 
+    def test_deleting_the_record_removes_the_files_too(self):
+        original, version = Mock(), Mock()
+        self.client.list_blobs.side_effect = [[original], [version]]
+
+        cleanup.clean_up_record(RecordDeleted())
+
+        self.assertEqual(
+            self.client.list_blobs.call_args_list,
+            [
+                call("demo-media", prefix=PREFIX, versions=False),
+                call("demo-archive", prefix=PREFIX, versions=True),
+            ],
+        )
+        original.delete.assert_called_once_with()
+        version.delete.assert_called_once_with()
+
+    def test_a_record_that_names_no_photo_removes_nothing(self):
+        for event in [
+            RecordDeleted(path="family_members/media-a"),
+            RecordDeleted(path="media_items/media-a/notes/one"),
+            RecordDeleted(family_id=None),
+            RecordDeleted(family_id=""),
+            RecordDeleted(family_id="family-a/media"),
+            RecordDeleted(family_id=".."),
+        ]:
+            cleanup.clean_up_record(event)
+        self.client.list_blobs.assert_not_called()
+
     def test_missing_configuration_fails_loudly(self):
         cleanup.ARCHIVE_BUCKET = None
         with self.assertRaises(RuntimeError):
             cleanup.clean_up_media(CloudEvent(ORIGINAL))
+        with self.assertRaises(RuntimeError):
+            cleanup.clean_up_record(RecordDeleted())
         self.client.list_blobs.assert_not_called()
 
 

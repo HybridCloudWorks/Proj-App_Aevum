@@ -79,23 +79,31 @@ final class EmulatorJourneyTests: XCTestCase {
         }
     }
 
-    /// Plays the server: answers the purchases that the app hands in. The word
-    /// "owner" gets past the rules in Google's emulator, and only there.
-    private func answerNextClaim(_ status: String, reason: String? = nil, plan family: Family? = nil) async throws {
+    /// Reads or writes as the server would. The word "owner" gets past the rules in
+    /// Google's emulator, and only there.
+    private func ask(_ method: String, _ path: String, _ fields: [String: Any]? = nil) async throws -> [String: Any] {
         let documents = "http://127.0.0.1:8080/v1/projects/demo-aevum/databases/(default)/documents"
-        func ask(_ method: String, _ path: String, _ fields: [String: Any]? = nil) async throws -> [String: Any] {
-            var request = URLRequest(url: try XCTUnwrap(URL(string: "\(documents)/\(path)")))
-            request.httpMethod = method
-            request.setValue("Bearer owner", forHTTPHeaderField: "Authorization")
-            if let fields {
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.httpBody = try JSONSerialization.data(withJSONObject: ["fields": fields])
-            }
-            let (data, response) = try await URLSession.shared.data(for: request)
-            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, String(decoding: data, as: UTF8.self))
-            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "\(documents)/\(path)")))
+        request.httpMethod = method
+        request.setValue("Bearer owner", forHTTPHeaderField: "Authorization")
+        if let fields {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["fields": fields])
         }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, String(decoding: data, as: UTF8.self))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
 
+    /// Nobody wants to add a gigabyte to see what happens at the limit.
+    private func pretend(_ family: Family, uses bytes: Int) async throws {
+        _ = try await ask("PATCH", "family_usage/\(family.id)?updateMask.fieldPaths=bytes", [
+            "bytes": ["integerValue": String(bytes)],
+        ])
+    }
+
+    /// Plays the server: answers the purchases that the app hands in.
+    private func answerNextClaim(_ status: String, reason: String? = nil, plan family: Family? = nil) async throws {
         for _ in 0..<100 {
             let claims = try await ask("GET", "purchase_claims")["documents"] as? [[String: Any]] ?? []
             guard let name = claims.first?["name"] as? String, let id = name.split(separator: "/").last else {
@@ -157,6 +165,17 @@ final class EmulatorJourneyTests: XCTestCase {
         let captioned = try await first("the caption", in: backend.photos(in: family)) { $0.first?.caption == "With the bees" }
         XCTAssertEqual(captioned.first?.takenAt, photo.takenAt)
 
+        // A free archive that is full takes nothing more.
+        step("Elena fills the free space")
+        let size = image.data.count
+        _ = try await first("the photo is counted", in: backend.usedBytes(in: family)) { $0 == size }
+        try await pretend(family, uses: StorageAllowance.free)
+        await assertRefused(.notAllowed, "a photo over the free limit") {
+            try await backend.add(image, of: [], to: family, by: elena)
+        }
+        let untouched = try await first("only the first photo", in: backend.photos(in: family)) { $0.count == 1 }
+        XCTAssertEqual(untouched.first?.id, photo.id)
+
         let invitation = try await backend.createInvitation(to: family, role: .viewer, by: elena)
         let withdrawn = try await backend.createInvitation(to: family, role: .editor, by: elena)
         try await backend.withdraw(withdrawn)
@@ -180,6 +199,14 @@ final class EmulatorJourneyTests: XCTestCase {
         let plan = try await first("the plan", in: backend.plan(of: family)) { $0 != nil }
         XCTAssertEqual(plan?.payerID, elena.id)
         XCTAssertEqual(plan?.isActive(), true)
+
+        step("The plan makes room")
+        try await backend.add(image, of: [], to: family, by: elena)
+        _ = try await first("both are counted", in: backend.usedBytes(in: family)) { $0 == StorageAllowance.free + size }
+        let two = try await first("two photos", in: backend.photos(in: family)) { $0.filter(\.isVisible).count == 2 }
+        try await backend.delete(XCTUnwrap(two.first { $0.id != photo.id }), from: family)
+        _ = try await first("its space is back", in: backend.usedBytes(in: family)) { $0 == StorageAllowance.free }
+        try await pretend(family, uses: size)
 
         // Theo cannot see anything until he uses the code, and then only look.
         step("Theo joins")
@@ -216,7 +243,9 @@ final class EmulatorJourneyTests: XCTestCase {
         await assertRefused(.notAllowed, "a viewer adding a photo") {
             try await backend.add(image, of: [], to: family, by: theo)
         }
-        await assertRefused(.notAllowed, "a viewer deleting a photo") { try await backend.delete(photo) }
+        await assertRefused(.notAllowed, "a viewer deleting a photo") {
+            try await backend.delete(photo, from: family)
+        }
         await assertRefused(.notAllowed, "a viewer inviting") {
             _ = try await backend.createInvitation(to: family, role: .editor, by: theo)
         }
@@ -250,10 +279,14 @@ final class EmulatorJourneyTests: XCTestCase {
         try await backend.save(
             FamilyGraph(people).recordsChangedByRemoving(arthur.id), new: [], in: family, by: owner
         )
-        try await backend.delete(photo)
+        try await backend.delete(photo, from: family)
         let none = try await first("no photos", in: backend.photos(in: family)) { $0.isEmpty }
         XCTAssertTrue(none.isEmpty)
+        _ = try await first("nothing is counted", in: backend.usedBytes(in: family)) { $0 == 0 }
         try await backend.deleteAccount(confirmedBy: apple("theo"), includingSharedArchives: false)
+
+        let counts = try await ask("GET", "family_usage")
+        XCTAssertNil(counts["documents"], "Deleting the archive leaves no count behind")
 
         // The same Apple Account starts from nothing.
         let returned = try await signIn("theo", to: backend)

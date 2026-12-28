@@ -25,6 +25,19 @@ run "functions_follow_the_media_bucket" {
   }
 }
 
+run "space_comes_back_only_when_the_files_are_gone" {
+  command = plan
+
+  assert {
+    condition = (
+      google_cloudfunctions2_function.media_record_cleanup.event_trigger[0].event_type == "google.cloud.firestore.document.v1.deleted" &&
+      google_cloudfunctions2_function.media_record_cleanup.event_trigger[0].trigger_region == "nam5" &&
+      contains([for filter in google_cloudfunctions2_function.media_record_cleanup.event_trigger[0].event_filters : filter.value], "media_items/{mediaId}")
+    )
+    error_message = "Deleting a photo's record must delete its files."
+  }
+}
+
 run "a_family_plan_is_recorded_by_the_server" {
   command = plan
 

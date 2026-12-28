@@ -52,7 +52,7 @@ struct PlanSection: View {
                 if let plan = session.plan {
                     Text("The last plan ended on \(plan.expiresAt.formatted(date: .long, time: .omitted)). Everything in the archive is still here.")
                 } else {
-                    Text("One person pays for the whole family. Relatives join free.")
+                    Text("Room for \(StorageAllowance.text(StorageAllowance.withPlan)) of photos instead of \(StorageAllowance.text(StorageAllowance.free)). One person pays for the whole family, and relatives join free.")
                 }
             }
         }
@@ -72,6 +72,34 @@ struct PlanSection: View {
     }
 }
 
+/// How much of its space the family uses.
+struct SpaceSection: View {
+    @Environment(FamilySession.self) private var session
+
+    var body: some View {
+        if session.hasLoadedUsage, session.hasLoadedPlan {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(StorageAllowance.text(session.usedBytes)) of \(StorageAllowance.text(session.allowance)) used")
+                    ProgressView(
+                        value: Double(min(session.usedBytes, session.allowance)), total: Double(session.allowance)
+                    )
+                    .tint(session.isOverAllowance ? Color.orange : Color.accentColor)
+                    .accessibilityHidden(true)
+                }
+            } header: {
+                Text("Space for photos")
+            } footer: {
+                if session.isOverAllowance {
+                    Text("There is more here than fits, so no photos can be added for now. Everything in the archive stays.")
+                } else {
+                    Text("Only the originals count, not the smaller copies Aevum makes.")
+                }
+            }
+        }
+    }
+}
+
 /// Apple's own store screen. It shows the prices, the terms and the buttons that
 /// App Review asks for, in the person's language and currency.
 struct PlanView: View {
@@ -88,7 +116,7 @@ struct PlanView: View {
                     .accessibilityHidden(true)
                 Text("One plan for the whole family")
                     .font(.system(.title, design: .serif, weight: .semibold))
-                Text("One person pays, and everybody you invite joins free. If you stop, everything in the archive stays.")
+                Text("Room for \(StorageAllowance.text(StorageAllowance.withPlan)) of photos instead of \(StorageAllowance.text(StorageAllowance.free)). One person pays, and everybody you invite joins free. If you stop, everything in the archive stays.")
                     .foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.center)

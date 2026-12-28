@@ -1,14 +1,21 @@
 # Aevum Data Contract
 
-Status: **Canonical v2**  
-Contract version: **2.1.0**  
-Effective: 2026-12-28 (2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
+Status: **Canonical v3**  
+Contract version: **3.0.0**  
+Effective: 2026-12-28 (2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
 Tracks: [AEV-004](https://github.com/HybridCloudWorks/Proj-App_Aevum/issues/138)
 
 This document is the authoritative persistence contract shared by the
 Apple app, Firebase Security Rules, indexes, and backend processors. New fields or paths
 must be added here before production code depends on them. Breaking changes
 require a new major contract version and an explicit migration.
+
+**Version 3.0.0** limits how much a family can store. A `media_items` reservation must
+say how large its one file is (`bytes`, `fileName`) and count it in the new
+`family_usage` in the same batch, so older clients can no longer add photos. Profile
+images and member photos, which no family would count, can no longer be added; what is
+there stays readable and can be deleted. Photos stored before this version have no
+`bytes` and don't count.
 
 **Version 2.1.0** defines what a family has paid for: `family_entitlements` gets its
 fields, and `purchase_claims` and `app_store_subscriptions` are new. Nothing that was
@@ -143,6 +150,37 @@ the time, because nothing runs at the moment a plan ends.
 
 When two people pay for one family, the plan that lasts longest is shown.
 
+### `family_usage/{familyId}`
+
+How much of its space a family uses. Everybody in the family can read it. Whoever may
+add photos changes it, and only together with the photo it is about. A missing document
+means zero.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `bytes` | integer | The sizes of all originals together. Derivatives and archived copies don't count |
+| `mediaId` | media ID | The photo that changed the count last |
+| `updatedAt` | timestamp | Server time |
+
+| Family | Limit |
+| --- | --- |
+| Free | 1 GB (1,000,000,000 bytes), about 250 photos of 4 MB |
+| With an active plan | 25 GB (25,000,000,000 bytes), about 6,250 photos |
+
+The limits are `freeBytes` and `planBytes` in `firestore.rules`, and `StorageAllowance`
+in the app. A test fails when they differ.
+
+- **Adding** is one batch: the `media_items` reservation, and `bytes` raised by exactly
+  its `bytes`. The Rules refuse it when the result is over the limit, so two relatives
+  adding at once can't pass it together. A batch adds one photo.
+- **Deleting** is one batch too: the record goes, and `bytes` drops by exactly its
+  `bytes`. The `media-record-cleanup` function then removes every file of that photo, so
+  space never comes back for a photo that is still there.
+- **After a plan ends** a family can be over its limit. It keeps everything, can read,
+  edit and delete, and can't add.
+- The owner may delete the count once it is zero, together with the archive. While a
+  count exists, no family can be created with that ID.
+
 ### `purchase_claims/{claimId}`
 
 How the app hands in a purchase. A member of the family creates it, and the server
@@ -205,6 +243,8 @@ Canonical record for one client upload and all derivatives.
 | `familyId` | document ID | yes | Immutable |
 | `createdBy` / `uploadedBy` | UID | yes | Immutable and equal to reserving uploader |
 | `status` | state | yes | State-machine controlled |
+| `fileName` | string, up to 100 characters | yes | Immutable. The only file that may be uploaded for this record |
+| `bytes` | integer, 1 to 10 MiB | yes | Immutable. Exactly the size of that file; counted in `family_usage` |
 | `aiStatus` | `waiting` | yes | Reserved. Set to `waiting` when created and never changed by a client |
 | `storage.originalPath` | string | after upload | Set once during finalization |
 | `storage.displayPath` | string | after processing | Trusted processor only |
@@ -214,7 +254,8 @@ Canonical record for one client upload and all derivatives.
 | `createdAt` | timestamp | yes | Immutable |
 | `updatedAt` | timestamp | yes | Updated with transitions |
 
-Client lifecycle: `uploading -> uploaded | upload_failed`. Trusted preservation
+Client lifecycle: `uploading -> uploaded | upload_failed`. A record counts from the moment
+it is reserved, so the app deletes its own reservations that were cut off an hour or more ago. Trusted preservation
 moves uploaded media to `processed` and writes immutable derivative/archive
 provenance. Processors must be idempotent by media ID plus source generation.
 
@@ -234,10 +275,10 @@ Append-only backend provenance. Required fields: `eventType`, `actorType`,
 
 | Purpose | Path | Client behavior |
 | --- | --- | --- |
-| Profile image | `users/{uid}/profile/{fileName}` | Owner create/read/delete |
-| Original media | `families/{familyId}/media/{mediaId}/original/{fileName}` | Authorized editor creates once after reserving matching media record |
+| Profile image (retired) | `users/{uid}/profile/{fileName}` | Owner reads and deletes; nobody adds |
+| Original media | `families/{familyId}/media/{mediaId}/original/{fileName}` | The person who reserved the record creates it once, with the reserved name and size |
 | Derivatives | `families/{familyId}/media/{mediaId}/derived/{generation}/{fileName}` | Family-readable; trusted processor writes |
-| Member photo | `families/{familyId}/members/{personId}/{fileName}` | Authorized editor creates/deletes |
+| Member photo (retired) | `families/{familyId}/members/{personId}/{fileName}` | Family reads, editor deletes; nobody adds |
 | Managed assets | `public/{path}` | Authenticated read; admin write |
 
 Client image uploads are limited to JPEG, PNG, TIFF, WebP, HEIC, or HEIF and
@@ -248,7 +289,11 @@ bucket receives no new application dependencies.
 
 Deleting an original is how a photo is removed for good: the client deletes the
 original object and then the media record, and the `media-cleanup` function
-removes every derivative and every archived version of it.
+removes every derivative and every archived version of it. Deleting the record alone
+has the same effect, through `media-record-cleanup`.
+
+Google lets one Storage decision read at most two Firestore documents and refuses the
+request when it needs more. The emulator doesn't, so `storage-limits.cjs` counts them.
 
 ## Change process
 
@@ -262,5 +307,6 @@ removes every derivative and every archived version of it.
 ## Enforcement references
 
 This contract is referenced by `firestore.rules`, `storage.rules`, and
-`tests/firebase/security-rules.cjs` and `tests/firebase/membership-rules.cjs`. Those executable artifacts remain the source
+`tests/firebase/security-rules.cjs`, `tests/firebase/membership-rules.cjs` and
+`tests/firebase/storage-limits.cjs`. Those executable artifacts remain the source
 of truth for currently enforced behavior; any mismatch is a release blocker.

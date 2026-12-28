@@ -108,7 +108,7 @@ struct PhotoView: View {
         ) {
             Button("Delete photo", role: .destructive) {
                 Task {
-                    if await runner.run({ try await session.backend.delete(photo) }) { dismiss() }
+                    if await runner.run({ try await session.delete(photo) }) { dismiss() }
                 }
             }
         } message: {

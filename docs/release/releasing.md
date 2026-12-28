@@ -110,6 +110,24 @@ submit the app: a submission needs both subscriptions attached to it.
 If the deployment stops at `app_store_notification_public`, your Google organization forbids public addresses
 (the policy "Domain restricted sharing"). Apple can't sign in to Google, so that one function needs an exception.
 
+### What the plan unlocks
+
+Space for photos: 1 GB for free, 25 GB with the plan. To change that, edit the numbers in `firestore.rules`
+(`freeBytes`, `planBytes`) and in `ios/Aevum/Domain/FamilyPlan.swift` (`StorageAllowance`), then deploy the
+backend and send a build. The app shows the numbers it was built with, so raise them on the server first and
+lower them in the app first.
+
+What a full archive costs you a month, estimated on Dec 27, 2026 from Google's prices, for photos of 4 MB and
+eight relatives who each look at a fifth of them every month:
+
+| Space | Photos | Google |
+| --- | --- | --- |
+| 1 GB | 250 | $0.08 |
+| 25 GB | 6,250 | $1.90 |
+| 50 GB | 12,500 | $3.80 |
+
+As a yardstick, $39.99 a year leaves about $2.83 a month after Apple's 15%.
+
 ## Deploy the backend
 
 1. **Actions, Deploy the backend, Run workflow.**

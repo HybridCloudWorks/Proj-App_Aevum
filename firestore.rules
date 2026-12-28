@@ -1,4 +1,4 @@
-// Canonical schema and authorization semantics: docs/data-contract.md (v2.1.0)
+// Canonical schema and authorization semantics: docs/data-contract.md (v3.0.0)
 rules_version = '2';
 
 service cloud.firestore {
@@ -257,10 +257,55 @@ service cloud.firestore {
         request.resource.data.createdAt == resource.data.createdAt;
     }
 
-    function mediaReservationValid() {
+    // A reservation names the one file it is for and how large that is, and
+    // counts it in the same batch. storage.rules holds the upload to both.
+    function mediaReservationValid(mediaId) {
+      let usage = usageAfter(request.resource.data.familyId).data;
       return request.resource.data.status == 'uploading' &&
         request.resource.data.aiStatus == 'waiting' &&
-        request.resource.data.storage == {};
+        request.resource.data.storage == {} &&
+        request.resource.data.fileName is string &&
+        request.resource.data.fileName.matches('^[^/]{1,100}$') &&
+        request.resource.data.bytes is int &&
+        request.resource.data.bytes > 0 &&
+        request.resource.data.bytes <= 10 * 1024 * 1024 &&
+        usage.mediaId == mediaId &&
+        usage.updatedAt == request.time;
+    }
+
+    // -----------------------------------------------------------------------
+    // How much a family can keep, in bytes of original photos. The app shows
+    // the same numbers: StorageAllowance in ios/Aevum/Domain/FamilyPlan.swift.
+    // -----------------------------------------------------------------------
+    function freeBytes() { return 1000000000; }
+    function planBytes() { return 25000000000; }
+
+    function hasPlan(familyId) {
+      let path = /databases/$(database)/documents/family_entitlements/$(familyId);
+      return exists(path) && get(path).data.expiresAt > request.time;
+    }
+
+    function usageAfter(familyId) {
+      return getAfter(/databases/$(database)/documents/family_usage/$(familyId));
+    }
+
+    // The count only moves together with the photo it is about, by exactly that
+    // photo's size. A family over its limit keeps everything and can delete, but
+    // not add.
+    function usageChangeValid(familyId, before) {
+      let usage = request.resource.data;
+      let photo = /databases/$(database)/documents/media_items/$(usage.mediaId);
+      return canWriteFamily(familyId) &&
+        usage.keys().hasOnly(['bytes', 'mediaId', 'updatedAt']) &&
+        usage.bytes is int &&
+        usage.updatedAt == request.time &&
+        (exists(photo)
+          ? !existsAfter(photo) &&
+            get(photo).data.familyId == familyId &&
+            usage.bytes == before - get(photo).data.bytes
+          : getAfter(photo).data.familyId == familyId &&
+            usage.bytes == before + getAfter(photo).data.bytes &&
+            usage.bytes <= (hasPlan(familyId) ? planBytes() : freeBytes()));
     }
 
     function mediaUploadFinalizationValid() {
@@ -337,7 +382,9 @@ service cloud.firestore {
         request.resource.data.ownerId == request.auth.uid &&
         request.resource.data.createdBy == request.auth.uid &&
         request.resource.data.collaboratorIds == [request.auth.uid] &&
-        familyCreateKeysValid();
+        familyCreateKeysValid() &&
+        // An archive can't be deleted and made again to start counting at zero.
+        !exists(/databases/$(database)/documents/family_usage/$(familyId));
 
       allow update: if isAdmin() || (
         isSignedIn() &&
@@ -426,6 +473,16 @@ service cloud.firestore {
     }
 
     // -----------------------------------------------------------------------
+    // How much of its space a family uses.
+    // -----------------------------------------------------------------------
+    match /family_usage/{familyId} {
+      allow read: if canReadFamily(familyId);
+      allow create: if usageChangeValid(familyId, 0);
+      allow update: if usageChangeValid(familyId, resource.data.bytes);
+      allow delete: if isFamilyOwner(familyId) && resource.data.bytes == 0;
+    }
+
+    // -----------------------------------------------------------------------
     // A purchase signed by Apple, handed in by a member of the family it is for.
     // The server checks it, answers in `status`, and grants the plan itself. The
     // person who paid sees the answer and clears it away.
@@ -465,7 +522,7 @@ service cloud.firestore {
         request.resource.data.createdBy == request.auth.uid &&
         request.resource.data.uploadedBy == request.auth.uid &&
         canWriteFamily(request.resource.data.familyId) &&
-        mediaReservationValid();
+        mediaReservationValid(mediaId);
 
       allow update: if canWriteFamily(resource.data.familyId) &&
         mediaIdentityUnchanged() &&

@@ -15,9 +15,10 @@ relatives its owner invites. The server is the Firebase project described in
 - Roles: the owner, relatives who can add and edit, and relatives who can look
 - Handing the archive to another relative
 - A family plan, paid through the App Store: one person pays and everybody in the family has it
+- Space for photos: 1 GB for free and 25 GB with the plan. Nothing is deleted when a plan ends
 
-Not here yet: what the plan unlocks (storage limits come next), exporting a whole archive, videos, uploads that continue in
-the background, and AI descriptions.
+Not here yet: exporting a whole archive, videos, uploads that continue in the background, and AI
+descriptions.
 
 ## Devices
 

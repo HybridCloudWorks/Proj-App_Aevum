@@ -1,4 +1,4 @@
-// Contract coverage target: docs/data-contract.md (v2.1.0)
+// Contract coverage target: docs/data-contract.md (v3.0.0)
 // Invitations, leaving, ownership handover and paid status.
 const fs = require("node:fs");
 const {

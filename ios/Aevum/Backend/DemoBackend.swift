@@ -15,6 +15,8 @@ final class DemoBackend: ArchiveBackend {
     private(set) var allPeople = Broadcast<[String: [Person]]>([:])
     private(set) var allPhotos = Broadcast<[String: [Photo]]>([:])
     private(set) var plans = Broadcast<[String: FamilyPlan]>([:])
+    /// Bytes per family. Tests set it, because nobody wants to add a gigabyte.
+    let usage = Broadcast<[String: Int]>([:])
     private var files: [String: Data] = [:]
 
     /// When set, the next call that writes throws it.
@@ -67,6 +69,7 @@ final class DemoBackend: ArchiveBackend {
                 allPhotos.value[family.id] = nil
                 memberRoles.value[family.id] = nil
                 plans.value[family.id] = nil
+                usage.value[family.id] = nil
             } else {
                 try await leave(family, as: me)
             }
@@ -233,13 +236,21 @@ final class DemoBackend: ArchiveBackend {
         stream(allPhotos) { ($0[family.id] ?? []).sorted { $0.addedAt > $1.addedAt } }
     }
 
+    func usedBytes(in family: Family) -> AsyncThrowingStream<Int, Error> {
+        stream(usage) { $0[family.id] ?? 0 }
+    }
+
     func add(_ image: PreparedImage, of personIDs: [String], to family: Family, by account: Account) async throws {
         try failIfAsked()
+        let used = usage.value[family.id, default: 0] + image.data.count
+        guard used <= StorageAllowance.bytes(with: plans.value[family.id]) else { throw AevumError.notAllowed }
+        usage.value[family.id] = used
         let id = UUID().uuidString
         let path = "families/\(family.id)/media/\(id)/original/photo.\(image.fileExtension)"
         files[path] = image.data
         allPhotos.value[family.id, default: []].append(Photo(
-            id: id, personIDs: personIDs, takenAt: image.takenAt, addedAt: Date(), addedBy: account.id, originalPath: path
+            id: id, personIDs: personIDs, takenAt: image.takenAt, addedAt: Date(), addedBy: account.id,
+            bytes: image.data.count, originalPath: path
         ))
     }
 
@@ -252,8 +263,11 @@ final class DemoBackend: ArchiveBackend {
         }
     }
 
-    func delete(_ photo: Photo) async throws {
+    func delete(_ photo: Photo, from family: Family) async throws {
         try failIfAsked()
+        if let kept = allPhotos.value[family.id]?.first(where: { $0.id == photo.id }) {
+            usage.value[family.id, default: 0] -= kept.bytes
+        }
         for family in allPhotos.value.keys { allPhotos.value[family]?.removeAll { $0.id == photo.id } }
         if let path = photo.originalPath { files[path] = nil }
     }
@@ -343,6 +357,7 @@ final class DemoBackend: ArchiveBackend {
             ))
         }
         allPhotos.value = [family.id: photos]
+        usage.value = [family.id: 1_640_000_000]
         plans.value = [family.id: FamilyPlan(
             expiresAt: Date(timeIntervalSinceNow: 200 * 24 * 60 * 60), renews: true, payerID: owner.id
         )]

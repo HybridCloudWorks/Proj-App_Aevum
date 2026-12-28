@@ -1,4 +1,4 @@
-// Contract coverage target: docs/data-contract.md (v2.1.0)
+// Contract coverage target: docs/data-contract.md (v3.0.0)
 const fs = require("node:fs");
 const {
   assertFails,
@@ -13,6 +13,7 @@ const {
   writeBatch,
 } = require("firebase/firestore");
 const { deleteObject, getBytes, ref, uploadBytes } = require("firebase/storage");
+const { reservePhoto } = require("./reserve-photo.cjs");
 
 const projectId = process.env.GCLOUD_PROJECT || "demo-aevum";
 let testEnv;
@@ -101,6 +102,8 @@ async function seed() {
       createdBy: ownerId,
       uploadedBy: ownerId,
       title: "Storage fixture",
+      fileName: "photo.jpg",
+      bytes: 3,
       description: "",
       tags: [],
       memberIds: [],
@@ -213,11 +216,13 @@ async function main() {
 
   await run("owner can create only an uploading media reservation", async () => {
     await assertSucceeds(
-      setDoc(doc(owner.firestore(), "media_items", "reservation-ok"), {
+      reservePhoto(owner.firestore(), "reservation-ok", {
         familyId,
         createdBy: ownerId,
         uploadedBy: ownerId,
         title: "Upload",
+        fileName: "photo.jpg",
+        bytes: 3,
         description: "",
         tags: [],
         memberIds: [],
@@ -230,11 +235,13 @@ async function main() {
     );
 
     await assertFails(
-      setDoc(doc(owner.firestore(), "media_items", "reservation-spoof"), {
+      reservePhoto(owner.firestore(), "reservation-spoof", {
         familyId,
         createdBy: ownerId,
         uploadedBy: ownerId,
         title: "Spoof",
+        fileName: "photo.jpg",
+        bytes: 3,
         description: "",
         tags: [],
         memberIds: [],
@@ -530,6 +537,8 @@ async function main() {
         familyId: "family-b",
         createdBy: ownerId,
         uploadedBy: ownerId,
+        fileName: "spoof.jpg",
+        bytes: 3,
         status: "uploading",
         aiStatus: "waiting",
         storage: {},
@@ -549,25 +558,23 @@ async function main() {
   });
 
   await run("original upload enforces image type and size", async () => {
-    const invalidTypePath =
-      "families/family-a/media/storage-media/original/not-image.txt";
-    await assertFails(
-      uploadBytes(
-        ref(owner.storage(), invalidTypePath),
-        new Uint8Array([1, 2, 3]),
-        { contentType: "text/plain" },
-      ),
-    );
-
-    const oversizedPath =
-      "families/family-a/media/storage-media/original/oversized.jpg";
-    await assertFails(
-      uploadBytes(
-        ref(owner.storage(), oversizedPath),
-        new Uint8Array(10 * 1024 * 1024 + 1),
-        { contentType: "image/jpeg" },
-      ),
-    );
+    const attempt = async (mediaId, fileName, bytes, contentType) => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), "media_items", mediaId), {
+          familyId,
+          createdBy: ownerId,
+          uploadedBy: ownerId,
+          fileName,
+          bytes,
+          status: "uploading",
+        });
+      });
+      const path = `families/family-a/media/${mediaId}/original/${fileName}`;
+      return uploadBytes(ref(owner.storage(), path), new Uint8Array(bytes), { contentType });
+    };
+    await assertFails(attempt("wrong-type", "not-image.txt", 3, "text/plain"));
+    await assertFails(attempt("oversized", "large.jpg", 10 * 1024 * 1024 + 1, "image/jpeg"));
+    await assertSucceeds(attempt("largest", "large.jpg", 10 * 1024 * 1024, "image/jpeg"));
   });
 
   await run("clients cannot write processor-owned derivatives", async () => {
@@ -582,44 +589,22 @@ async function main() {
     );
   });
 
-  await run("member photos enforce family roles and isolation", async () => {
+  await run("photos that no family would count can't be added", async () => {
+    // Earlier clients could write here. What they left can be seen and removed.
     const memberPath = "families/family-a/members/editor-person/photo.jpg";
-    await assertFails(
-      uploadBytes(
-        ref(viewer.storage(), memberPath),
-        new Uint8Array([1, 2, 3]),
-        { contentType: "image/jpeg" },
-      ),
-    );
-    await assertSucceeds(
-      uploadBytes(
-        ref(editor.storage(), memberPath),
-        new Uint8Array([1, 2, 3]),
-        { contentType: "image/jpeg" },
-      ),
-    );
+    const profilePath = "users/owner/profile/avatar.jpg";
+    const photo = [new Uint8Array([1, 2, 3]), { contentType: "image/jpeg" }];
+    await assertFails(uploadBytes(ref(owner.storage(), memberPath), ...photo));
+    await assertFails(uploadBytes(ref(owner.storage(), profilePath), ...photo));
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await uploadBytes(ref(context.storage(), memberPath), ...photo);
+      await uploadBytes(ref(context.storage(), profilePath), ...photo);
+    });
+
     await assertSucceeds(getBytes(ref(viewer.storage(), memberPath)));
     await assertFails(getBytes(ref(outsider.storage(), memberPath)));
     await assertFails(deleteObject(ref(viewer.storage(), memberPath)));
     await assertSucceeds(deleteObject(ref(editor.storage(), memberPath)));
-  });
-
-  await run("profile images are isolated to their user", async () => {
-    const profilePath = "users/owner/profile/avatar.jpg";
-    await assertFails(
-      uploadBytes(
-        ref(outsider.storage(), profilePath),
-        new Uint8Array([1, 2, 3]),
-        { contentType: "image/jpeg" },
-      ),
-    );
-    await assertSucceeds(
-      uploadBytes(
-        ref(owner.storage(), profilePath),
-        new Uint8Array([1, 2, 3]),
-        { contentType: "image/jpeg" },
-      ),
-    );
     await assertFails(getBytes(ref(outsider.storage(), profilePath)));
     await assertSucceeds(getBytes(ref(owner.storage(), profilePath)));
     await assertSucceeds(deleteObject(ref(owner.storage(), profilePath)));
