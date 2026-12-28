@@ -6,6 +6,7 @@ import SwiftUI
 enum ArchiveItem: Hashable {
     case person(Person.ID)
     case photo(Photo.ID)
+    case map
 }
 
 extension View {
@@ -14,6 +15,7 @@ extension View {
             switch item {
             case let .person(id): PersonView(personID: id)
             case let .photo(id): PhotoView(photoID: id)
+            case .map: FamilyMapView()
             }
         }
     }
@@ -28,6 +30,8 @@ struct HomeView: View {
     @Environment(FamilySession.self) private var session
     @Environment(\.horizontalSizeClass) private var width
     @State private var today = Date()
+    /// Large text needs a taller picture to stand on.
+    @ScaledMetric(relativeTo: .title2) private var textScale = 1.0
     @State private var picked: [PhotosPickerItem] = []
     @State private var isAddingPerson = false
 
@@ -42,6 +46,7 @@ struct HomeView: View {
                             memory(height: 420).frame(maxWidth: .infinity)
                             VStack(spacing: 20) {
                                 familyCard
+                                mapCard
                                 actions
                             }
                             .frame(maxWidth: .infinity)
@@ -49,6 +54,7 @@ struct HomeView: View {
                     } else {
                         memory(height: 300)
                         familyCard
+                        mapCard
                         actions
                     }
                     latest
@@ -74,7 +80,7 @@ struct HomeView: View {
             NavigationLink(value: ArchiveItem.photo(memory.photo.id)) {
                 Color.clear
                     .frame(maxWidth: .infinity)
-                    .frame(height: height)
+                    .frame(height: height * min(max(textScale, 1), 1.6))
                     .overlay { StoredImage(path: memory.photo.screenPath, maximumPixels: 1600) }
                     .overlay(alignment: .bottom) { words(about: memory) }
                     .clipShape(.rect(cornerRadius: 24))
@@ -113,6 +119,7 @@ struct HomeView: View {
             }
         }
         .foregroundStyle(.white)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
         .padding(.top, 60)
@@ -145,6 +152,33 @@ struct HomeView: View {
                                 }
                             }
                             Text(familySummary).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.forward").foregroundStyle(.tertiary).accessibilityHidden(true)
+                    }
+                }
+                .contentShape(.rect(cornerRadius: 20))
+                .highlightsOnHover(cornerRadius: 20)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder
+    private var mapCard: some View {
+        let stops = FamilyMap(session.graph, session.photos).stops
+        if !stops.isEmpty {
+            NavigationLink(value: ArchiveItem.map) {
+                HomeCard {
+                    HStack(spacing: 14) {
+                        Image(systemName: "map").font(.title2).foregroundStyle(.tint).frame(width: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Family map").font(.system(.title3, design: .serif, weight: .semibold))
+                            Text(stops.prefix(3).map(\.name).joined(separator: ", ") + (stops.count > 3 ? " and \(stops.count - 3) more" : ""))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.forward").foregroundStyle(.tertiary).accessibilityHidden(true)

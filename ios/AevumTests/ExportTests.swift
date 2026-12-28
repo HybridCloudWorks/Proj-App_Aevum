@@ -91,6 +91,9 @@ final class ExportTests: XCTestCase {
         var arthur = Person(id: "arthur", name: "Arthur Marsh")
         arthur.birth = PartialDate("1928-03")
         arthur.death = PartialDate("2009")
+        arthur.birthPlace = Place(name: "Whitby, England", latitude: 54.486, longitude: -0.613)
+        arthur.deathPlace = Place(name: "The farm")
+        arthur.events = [LifeEvent(id: "e", title: "Kept bees", date: PartialDate("1950"), place: Place(name: "Hull"))]
         var ines = Person(id: "ines", name: "Ines")
         ines.isDeceased = true
         var david = Person(id: "david", name: "David")
@@ -110,6 +113,14 @@ final class ExportTests: XCTestCase {
         let first = try record(of: "Arthur Marsh", in: records)
         XCTAssertTrue(first.contains("2 DATE MAR 1928"))
         XCTAssertTrue(first.contains("2 DATE 2009"))
+        XCTAssertEqual(
+            Array(first.drop { $0 != "1 BIRT" }.prefix(13)),
+            [
+                "1 BIRT", "2 DATE MAR 1928", "2 PLAC Whitby, England", "3 MAP", "4 LATI N54.48600", "4 LONG W0.61300",
+                "1 EVEN", "2 TYPE Kept bees", "2 DATE 1950", "2 PLAC Hull",
+                "1 DEAT", "2 DATE 2009", "2 PLAC The farm",
+            ]
+        )
         XCTAssertTrue(try record(of: "Ines", in: records).contains("1 DEAT Y"))
         XCTAssertTrue(try record(of: "David", in: records).contains("2 DATE 21 AUG 1956"))
         XCTAssertFalse(try record(of: "Clara", in: records).contains { $0.contains("DEAT") })

@@ -42,6 +42,9 @@ struct Person: Identifiable, Hashable, Sendable {
     var death: PartialDate?
     var isDeceased = false
     var biography = ""
+    var birthPlace: Place?
+    var deathPlace: Place?
+    var events: [LifeEvent] = []
     var parentIDs: [String] = []
     var spouseIDs: [String] = []
     var photoID: String?
@@ -93,6 +96,7 @@ struct Photo: Identifiable, Hashable, Sendable {
     var story = ""
     var personIDs: [String] = []
     var takenAt: Date?
+    var place: Place?
     var addedAt: Date
     var addedBy: String
     var status: Status = .uploaded

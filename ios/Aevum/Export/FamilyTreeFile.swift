@@ -35,13 +35,18 @@ struct FamilyTreeFile {
             lines.append("0 \(personIDs[person.id]!) INDI")
             add(1, "NAME", person.name)
             add(1, "SEX", "U")
-            if let birth = person.birth {
+            if person.birth != nil || person.birthPlace != nil {
                 add(1, "BIRT")
-                add(2, "DATE", Self.date(birth))
+                add(person.birth, person.birthPlace)
             }
-            if let death = person.death {
+            for event in person.events {
+                add(1, "EVEN")
+                add(2, "TYPE", event.title)
+                add(event.date, event.place)
+            }
+            if person.death != nil || (person.hasDied && person.deathPlace != nil) {
                 add(1, "DEAT")
-                add(2, "DATE", Self.date(death))
+                add(person.death, person.deathPlace)
             } else if person.hasDied {
                 add(1, "DEAT", "Y")
             }
@@ -69,7 +74,8 @@ struct FamilyTreeFile {
             let taken = item.photo.takenAt.map { "Taken on \(ArchiveSnapshot.day($0))" }
             // A title has to fit on one line, so a long caption is in the note too.
             let caption = item.photo.caption.count > Self.longestText ? item.photo.caption : nil
-            let note = [taken, caption, item.photo.story].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+            let place = item.photo.place.map { "Place: \($0.name)" }
+            let note = [taken, place, caption, item.photo.story].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
             if !note.isEmpty { add(1, "NOTE", note) }
         }
         add(0, "TRLR")
@@ -82,6 +88,22 @@ struct FamilyTreeFile {
 
     private mutating func add(_ level: Int, _ tag: String, pointer: String) {
         lines.append("\(level) \(tag) \(pointer)")
+    }
+
+    /// When and where something happened, under the line that says what.
+    private mutating func add(_ date: PartialDate?, _ place: Place?) {
+        if let date { add(2, "DATE", Self.date(date)) }
+        guard let place else { return }
+        add(2, "PLAC", place.name)
+        if let point = place.point {
+            add(3, "MAP")
+            add(4, "LATI", Self.degrees(point.latitude, "N", "S"))
+            add(4, "LONG", Self.degrees(point.longitude, "E", "W"))
+        }
+    }
+
+    private static func degrees(_ value: Double, _ positive: String, _ negative: String) -> String {
+        (value < 0 ? negative : positive) + String(format: "%.5f", locale: Locale(identifier: "en_US_POSIX"), abs(value))
     }
 
     /// Text with several paragraphs goes on in CONT lines, and a long paragraph in

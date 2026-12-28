@@ -9,6 +9,7 @@ struct FamilyView: View {
     @Environment(\.horizontalSizeClass) private var width
     @AppStorage("familyStyle") private var style = Style.tree
     @State private var isAdding = false
+    @State private var isShowingMap = Self.startsOnMap
     @State private var search = ""
     // Kept here, so opening or closing a phone never loses the person's place.
     @State private var route = Self.firstRoute
@@ -18,13 +19,18 @@ struct FamilyView: View {
     var body: some View {
         Group {
             if isWide, !session.people.isEmpty {
-                NavigationSplitView {
+                // The list always stands next to the tree. Its title and the button that
+                // hides it would end up under the tabs on an iPad mini.
+                NavigationSplitView(columnVisibility: .constant(.all)) {
                     list
                         .navigationTitle("People")
-                        .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 380)
+                        .toolbar(removing: .title)
+                        .toolbar(removing: .sidebarToggle)
+                        .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 340)
                 } detail: {
                     stack
                 }
+                .navigationSplitViewStyle(.balanced)
             } else {
                 stack
             }
@@ -46,6 +52,7 @@ struct FamilyView: View {
             .navigationTitle("Family")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Person.ID.self) { PersonView(personID: $0) }
+            .navigationDestination(isPresented: $isShowingMap) { FamilyMapView() }
             .toolbar {
                 if !isWide, !session.people.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
@@ -56,6 +63,9 @@ struct FamilyView: View {
                         }
                     }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Family map", systemImage: "map") { isShowingMap = true }
+                }
                 if session.canEdit {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Add a person", systemImage: "plus") { isAdding = true }
@@ -63,6 +73,14 @@ struct FamilyView: View {
                 }
             }
         }
+    }
+
+    private static var startsOnMap: Bool {
+        #if DEBUG
+        DemoLaunch.current.screen == "map"
+        #else
+        false
+        #endif
     }
 
     private static var firstRoute: [Person.ID] {

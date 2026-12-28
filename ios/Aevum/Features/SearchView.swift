@@ -65,7 +65,7 @@ struct SearchView: View {
             }
             .navigationTitle("Search")
             .opensArchiveItems()
-            .searchable(text: $text, prompt: "Names, stories, years")
+            .searchable(text: $text, prompt: "Names, stories, places, years")
             .searchScopes($scope) {
                 ForEach(Scope.allCases) { Text($0.rawValue).tag($0) }
             }
@@ -113,7 +113,7 @@ struct SearchView: View {
     }
 }
 
-private struct PhotoRow: View {
+struct PhotoRow: View {
     let photo: Photo
 
     var body: some View {

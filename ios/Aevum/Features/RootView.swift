@@ -71,7 +71,7 @@ struct ArchiveView: View {
         switch DemoLaunch.current.screen {
         case "photos", "photo": return .photos
         case "search": return .search
-        case "tree", "person": return .tree
+        case "tree", "person", "map": return .tree
         case "sharing", "export": return .sharing
         default: break
         }

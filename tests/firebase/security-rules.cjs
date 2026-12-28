@@ -388,6 +388,16 @@ async function main() {
     );
   });
 
+  await run("an editor can say where a photo was taken, and a viewer can't", async () => {
+    const place = { name: "Whitby", latitude: 54.486, longitude: -0.613 };
+    await assertSucceeds(
+      updateDoc(doc(editor.firestore(), "media_items", "seeded-media"), { place, updatedAt: "place" }),
+    );
+    await assertFails(
+      updateDoc(doc(viewer.firestore(), "media_items", "seeded-media"), { place: null, updatedAt: "no" }),
+    );
+  });
+
   await run("media ownership fields cannot be reassigned", async () => {
     await assertFails(
       updateDoc(doc(owner.firestore(), "media_items", "seeded-media"), {

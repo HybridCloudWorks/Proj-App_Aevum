@@ -74,15 +74,20 @@ final class PurchaseTests: XCTestCase {
         XCTFail("Never happened: \(what)", line: line)
     }
 
+    /// Now and then the test store takes the payment and never lists the purchase as
+    /// unfinished. Nothing can be tested with that one, so it buys again.
     @discardableResult
-    private func buy() async throws -> StoreKit.Transaction {
-        let transaction = try await store.buyProduct(identifier: yearly, options: purchases.options)
-        await settled("the store lists the purchase") {
-            let isPaying = await Purchases.isPaying()
-            let waiting = await unfinished()
-            return isPaying && waiting == 1
+    private func buy(line: UInt = #line) async throws -> StoreKit.Transaction {
+        for _ in 0..<3 {
+            let transaction = try await store.buyProduct(identifier: yearly, options: purchases.options)
+            for _ in 0..<50 {
+                if await Purchases.isPaying(), await unfinished() == 1 { return transaction }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            store.clearTransactions()
         }
-        return transaction
+        XCTFail("Never happened: the store lists the purchase", line: line)
+        throw AevumError.purchaseFailed
     }
 
     func testBothPlansAreForSaleTogether() async throws {

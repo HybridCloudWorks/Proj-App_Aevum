@@ -74,12 +74,14 @@ struct ArchivePage {
     private func facts(about person: Person) -> String {
         let graph = snapshot.graph
         var facts: [String] = []
-        if let birth = person.birth { facts.append("Born \(birth.displayText)") }
-        if let death = person.death {
-            facts.append("Died \(death.displayText)")
-        } else if person.hasDied {
-            facts.append("Has died")
+        for moment in graph.life(of: person) {
+            if case .child = moment.kind { continue }
+            let title = Self.safe(moment.title)
+            let place = moment.place.map { Self.safe($0.name) }
+            facts.append([[title, moment.date?.displayText].compactMap { $0 }.joined(separator: " "), place]
+                .compactMap { $0 }.joined(separator: ", "))
         }
+        if person.hasDied, person.death == nil, person.deathPlace == nil { facts.append("Has died") }
         for (title, relatives) in [
             ("Parents", graph.parents(of: person)),
             ("Partners", graph.partners(of: person)),
@@ -124,10 +126,11 @@ struct ArchivePage {
         let names = photo.personIDs.compactMap { snapshot.graph[$0] }
             .map { "<a href=\"#i\(Self.safe($0.id))\">\(Self.safe($0.name))</a>" }
         let day = photo.takenAt.map { "<small>\($0.formatted(date: .long, time: .omitted))</small>" } ?? ""
+        let place = photo.place.map { "<small>\(Self.safe($0.name))</small>" } ?? ""
         return """
         <figure id="p\(Self.safe(item.id))">
         \(picture)
-        <figcaption>\(photo.caption.isEmpty ? "" : "<strong>\(Self.safe(photo.caption))</strong>")\(day)\
+        <figcaption>\(photo.caption.isEmpty ? "" : "<strong>\(Self.safe(photo.caption))</strong>")\(day)\(place)\
         \(names.isEmpty ? "" : "<small>\(names.joined(separator: ", "))</small>")\(Self.paragraphs(photo.story))</figcaption>
         </figure>
         """

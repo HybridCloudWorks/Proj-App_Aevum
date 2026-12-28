@@ -145,6 +145,12 @@ final class EmulatorJourneyTests: XCTestCase {
         var arthur = Person(name: "Arthur")
         arthur.birth = PartialDate("1928-03")
         arthur.isDeceased = true
+        arthur.birthPlace = Place(name: "Whitby", latitude: 54.486, longitude: -0.613)
+        arthur.deathPlace = Place(name: "The old farm")
+        arthur.events = [
+            LifeEvent(id: "bees", title: "Got his first bees", date: PartialDate("1950"), place: Place(name: "Hull", latitude: 53, longitude: 0)),
+            LifeEvent(id: "race", title: "Won a race"),
+        ]
         try await backend.save([arthur], new: [arthur.id], in: family, by: elena)
         let david = Person(name: "David")
         let graph = FamilyGraph([arthur])
@@ -161,9 +167,11 @@ final class EmulatorJourneyTests: XCTestCase {
         XCTAssertEqual(stored, image.data, "The original is kept byte for byte")
         photo.caption = "With the bees"
         photo.takenAt = Date(timeIntervalSince1970: 0)
+        photo.place = arthur.birthPlace
         try await backend.update(photo)
         let captioned = try await first("the caption", in: backend.photos(in: family)) { $0.first?.caption == "With the bees" }
         XCTAssertEqual(captioned.first?.takenAt, photo.takenAt)
+        XCTAssertEqual(captioned.first?.place, photo.place)
 
         // A free archive that is full takes nothing more.
         step("Elena fills the free space")

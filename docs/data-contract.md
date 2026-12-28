@@ -1,14 +1,17 @@
 # Aevum Data Contract
 
 Status: **Canonical v3**  
-Contract version: **3.0.0**  
-Effective: 2026-12-28 (2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
+Contract version: **3.1.0**  
+Effective: 2026-12-28 (3.0.0, 2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
 Tracks: [AEV-004](https://github.com/HybridCloudWorks/Proj-App_Aevum/issues/138)
 
 This document is the authoritative persistence contract shared by the
 Apple app, Firebase Security Rules, indexes, and backend processors. New fields or paths
 must be added here before production code depends on them. Breaking changes
 require a new major contract version and an explicit migration.
+
+**Version 3.1.0** adds places and life events: `birthPlace`, `deathPlace` and `events` on a
+person, and `place` on a photo. All are optional, so nothing stored before changes.
 
 **Version 3.0.0** limits how much a family can store. A `media_items` reservation must
 say how large its one file is (`bytes`, `fileName`) and count it in the new
@@ -226,9 +229,14 @@ Required identity fields are `familyId`, `createdBy`, `createdAt`, and
 | `birthDate` / `deathDate` | string or null | `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, because old dates are often incomplete |
 | `isDeceased` | boolean | True when the person has died, with or without a known date |
 | `biography` | string | Free text |
+| `birthPlace` / `deathPlace` | place or null | Where |
+| `events` | event[] | `{ id, title, date, place }`. `date` is written like `birthDate` or null, `place` is a place or null |
 | `parentIds` | person ID[] | The only stored parent-child link; children are derived from it |
 | `spouseIds` | person ID[] | Stored on both people in one batch |
 | `photoMediaId` | media ID or null | The media item used as this person's picture |
+
+A **place** is `{ name, latitude, longitude }`. The name is what the family calls it. Both
+numbers are null for a place that is on no map.
 
 Relationships are links between people, never labels such as "Father", because a
 label is only true from one person's point of view. `role` and `childIds` from
@@ -250,7 +258,7 @@ Canonical record for one client upload and all derivatives.
 | `storage.displayPath` | string | after processing | Trusted processor only |
 | `storage.thumbnailPath` | string | after processing | Trusted processor only |
 | `memberIds` / `albumIds` | ID[] | no | Owner/editor editable |
-| `title`, `description`, `tags`, `date` | content | no | Owner/editor editable |
+| `title`, `description`, `tags`, `date`, `place` | content | no | Owner/editor editable |
 | `createdAt` | timestamp | yes | Immutable |
 | `updatedAt` | timestamp | yes | Updated with transitions |
 
