@@ -12,6 +12,7 @@ relatives its owner invites. The server is the Firebase project described in
 - One search across people, stories, captions, months and years
 - A family tree with parents, partners, children, brothers and sisters, dates that may be incomplete,
   and stories
+- Voice stories: a relative records one, about a person or a photo. The device can write down what is said
 - Records: certificates, letters and other papers, scanned or from photos, with as many pages as they have. The
   device can read the words on them, which makes them searchable
 - Faces: the device finds where each one is and somebody in the family says who it is. The app never compares

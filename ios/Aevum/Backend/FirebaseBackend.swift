@@ -492,10 +492,9 @@ final class FirebaseBackend: ArchiveBackend {
     }
 
     /// Reserve the record and its space, upload the file, then mark it uploaded.
-    func add(_ image: PreparedImage, _ draft: PhotoDraft, to family: Family, by account: Account) async throws {
+    func add(_ file: PreparedFile, _ draft: PhotoDraft, to family: Family, by account: Account) async throws {
         let record = store.collection("media_items").document()
-        let fileName = "photo.\(image.fileExtension)"
-        let path = "families/\(family.id)/media/\(record.documentID)/original/\(fileName)"
+        let path = "families/\(family.id)/media/\(record.documentID)/original/\(file.name)"
 
         var reservation: [String: Any] = [
             "familyId": family.id,
@@ -508,35 +507,39 @@ final class FirebaseBackend: ArchiveBackend {
             "status": Photo.Status.uploading.rawValue,
             "aiStatus": "waiting",
             "storage": [String: Any](),
-            "fileName": fileName,
-            "bytes": image.data.count,
+            "fileName": file.name,
+            "bytes": file.data.count,
             "createdAt": FieldValue.serverTimestamp(),
             "updatedAt": FieldValue.serverTimestamp(),
         ]
         // The date a page was scanned says nothing about the paper.
-        if let takenAt = draft.takenAt ?? (draft.record == nil ? image.takenAt : nil) {
+        if let takenAt = draft.takenAt ?? (draft.record == nil ? file.takenAt : nil) {
             reservation["date"] = Timestamp(date: takenAt)
         }
         if let place = Self.fields(of: draft.place) { reservation["place"] = place }
         if let record = draft.record { reservation["record"] = Self.fields(of: record) }
+        if let sound = draft.sound {
+            reservation["sound"] = ["seconds": sound.seconds, "photoId": Self.orNull(sound.photoID)] as [String: Any]
+        }
         let reserve = store.batch()
         reserve.setData(reservation, forDocument: record)
-        count(image.data.count, for: record.documentID, in: family, with: reserve)
+        count(file.data.count, for: record.documentID, in: family, with: reserve)
         try await commit(reserve, about: record.documentID, in: family) { $0 != nil }
 
         do {
             let metadata = StorageMetadata()
-            metadata.contentType = image.contentType
-            _ = try await storage.reference(withPath: path).putDataAsync(image.data, metadata: metadata)
+            metadata.contentType = file.contentType
+            _ = try await storage.reference(withPath: path).putDataAsync(file.data, metadata: metadata)
 
             let finish = store.batch()
-            finish.updateData([
+            var finished: [String: Any] = [
                 "status": Photo.Status.uploaded.rawValue,
                 "storage": ["originalPath": path],
-                "imageMetadata": ["width": image.width, "height": image.height],
                 "uploadCompletedAt": FieldValue.serverTimestamp(),
                 "updatedAt": FieldValue.serverTimestamp(),
-            ], forDocument: record)
+            ]
+            if let width = file.width, let height = file.height { finished["imageMetadata"] = ["width": width, "height": height] }
+            finish.updateData(finished, forDocument: record)
             try await commit(finish, about: record.documentID, in: family) {
                 $0?["status"] as? String == Photo.Status.uploaded.rawValue
             }
@@ -545,7 +548,7 @@ final class FirebaseBackend: ArchiveBackend {
             try? await storage.reference(withPath: path).delete()
             let undo = store.batch()
             undo.deleteDocument(record)
-            count(-image.data.count, for: record.documentID, in: family, with: undo)
+            count(-file.data.count, for: record.documentID, in: family, with: undo)
             try? await commit(undo, waitForServer: false)
             throw Self.translate(error)
         }
@@ -729,6 +732,9 @@ final class FirebaseBackend: ArchiveBackend {
             takenAt: (data["date"] as? Timestamp)?.dateValue(),
             place: place(data["place"]),
             record: record(data["record"]),
+            sound: (data["sound"] as? [String: Any]).map {
+                Sound(seconds: $0["seconds"] as? Int ?? 0, photoID: $0["photoId"] as? String)
+            },
             addedAt: (data["createdAt"] as? Timestamp)?.dateValue() ?? Date(),
             addedBy: addedBy,
             status: status,

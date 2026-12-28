@@ -42,6 +42,9 @@ SUPPORTED_IMAGE_TYPES = {
     "image/heif",
 }
 
+# A story somebody told. It is kept in the archive and needs no smaller copies.
+SUPPORTED_SOUND_TYPES = {"audio/mp4"}
+
 
 def parse_original_path(object_name):
     """Return (family_id, media_id, filename) for canonical original paths."""
@@ -144,6 +147,43 @@ def archive_original(source_bucket, source_blob, archive_bucket, archive_path, g
         print(f"Archive object already exists: gs://{archive_bucket.name}/{archive_path}")
 
 
+def preserve_sound(media_ref, source_bucket, source_blob, parsed, generation, object_name):
+    """Archive one recording. There is nothing to derive from it."""
+    family_id, media_id, file_name = parsed
+    try:
+        if not ARCHIVE_BUCKET:
+            raise RuntimeError("ARCHIVE_BUCKET is not configured")
+        archive_bucket = get_storage_client().bucket(ARCHIVE_BUCKET)
+        archive_path = (
+            f"families/{family_id}/media/{media_id}/originals/{generation}/{file_name}"
+        )
+        archive_original(source_bucket, source_blob, archive_bucket, archive_path, generation)
+        media_ref.update(
+            {
+                "status": "processed",
+                "storage.originalPath": object_name,
+                "storage.originalGsUri": f"gs://{source_bucket.name}/{object_name}",
+                "storage.archiveGsUri": f"gs://{ARCHIVE_BUCKET}/{archive_path}",
+                "processing.sourceGeneration": generation,
+                "processing.completedAt": firestore.SERVER_TIMESTAMP,
+                "processedAt": firestore.SERVER_TIMESTAMP,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+            }
+        )
+        print(f"Preservation completed for recording media_items/{media_id}")
+    except Exception as error:
+        print(f"Preservation failed for {media_id}: {error}")
+        media_ref.update(
+            {
+                "status": "processing_failed",
+                "processingError": str(error)[:1000],
+                "processing.failedAt": firestore.SERVER_TIMESTAMP,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+            }
+        )
+        raise
+
+
 @functions_framework.cloud_event
 def process_upload(cloud_event):
     """Preserve one canonical family media original and create derivatives."""
@@ -202,7 +242,8 @@ def process_upload(cloud_event):
     source_blob = source_bucket.blob(object_name, generation=int(generation))
     content_type = data.get("contentType") or source_blob.content_type
 
-    if content_type and content_type not in SUPPORTED_IMAGE_TYPES:
+    is_sound = content_type in SUPPORTED_SOUND_TYPES
+    if content_type and not is_sound and content_type not in SUPPORTED_IMAGE_TYPES:
         media_ref.update(
             {
                 "status": "processing_failed",
@@ -221,6 +262,10 @@ def process_upload(cloud_event):
             "updatedAt": firestore.SERVER_TIMESTAMP,
         }
     )
+
+    if is_sound:
+        preserve_sound(media_ref, source_bucket, source_blob, parsed, generation, object_name)
+        return
 
     fd, local_path = tempfile.mkstemp(suffix=os.path.splitext(file_name)[1] or ".img")
     os.close(fd)

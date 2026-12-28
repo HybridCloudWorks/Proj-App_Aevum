@@ -54,11 +54,11 @@ protocol ArchiveBackend: AnyObject {
     func delete(_ person: Person, saving changed: [Person], untagging photos: [Photo], in family: Family) async throws
 
     // Photos
-    /// Every picture the family keeps: photos, and the pages of documents.
+    /// Every file the family keeps: photos, the pages of documents and recordings.
     func photos(in family: Family) -> AsyncThrowingStream<[Photo], Error>
     /// Bytes of original photos the family keeps, as the server counts them.
     func usedBytes(in family: Family) -> AsyncThrowingStream<Int, Error>
-    func add(_ image: PreparedImage, _ draft: PhotoDraft, to family: Family, by account: Account) async throws
+    func add(_ file: PreparedFile, _ draft: PhotoDraft, to family: Family, by account: Account) async throws
     func update(_ photo: Photo) async throws
     func delete(_ photo: Photo, from family: Family) async throws
     func imageData(at path: String) async throws -> Data
@@ -66,6 +66,6 @@ protocol ArchiveBackend: AnyObject {
 
 extension ArchiveBackend {
     func add(_ image: PreparedImage, of personIDs: [String], to family: Family, by account: Account) async throws {
-        try await add(image, PhotoDraft(personIDs: personIDs), to: family, by: account)
+        try await add(PreparedFile(image), PhotoDraft(personIDs: personIDs), to: family, by: account)
     }
 }

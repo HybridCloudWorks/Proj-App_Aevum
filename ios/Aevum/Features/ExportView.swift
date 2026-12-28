@@ -60,7 +60,7 @@ struct ExportView: View {
         } header: {
             Text("What you get")
         } footer: {
-            Text("\(session.items.count) photos and pages, \(StorageAllowance.text(session.usedBytes)). Nothing in the archive changes.")
+            Text("\(session.items.count) photos, pages and recordings, \(StorageAllowance.text(session.usedBytes)). Nothing in the archive changes.")
         }
         Section {
             Button("Choose where to put it", systemImage: "folder") { isChoosing = true }

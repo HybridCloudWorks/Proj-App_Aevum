@@ -213,7 +213,7 @@ final class EmulatorJourneyTests: XCTestCase {
         step("The plan makes room")
         let page = RecordPage(recordID: "letter", kind: .letter, number: 2)
         let draft = PhotoDraft(personIDs: [arthur.id], caption: "A letter", story: "Dear Mother", place: arthur.birthPlace, record: page)
-        try await backend.add(image, draft, to: family, by: elena)
+        try await backend.add(PreparedFile(image), draft, to: family, by: elena)
         _ = try await first("both are counted", in: backend.usedBytes(in: family)) { $0 == StorageAllowance.free + size }
         let two = try await first("two photos", in: backend.photos(in: family)) { $0.filter(\.isVisible).count == 2 }
         var letter = try XCTUnwrap(two.first { $0.id != photo.id })
@@ -226,6 +226,17 @@ final class EmulatorJourneyTests: XCTestCase {
         try await backend.delete(letter, from: family)
         _ = try await first("its space is back", in: backend.usedBytes(in: family)) { $0 == StorageAllowance.free }
         try await pretend(family, uses: size)
+
+        step("Elena records a story")
+        let sound = PreparedFile(sound: Data("not really a recording".utf8))
+        try await backend.add(sound, PhotoDraft(personIDs: [arthur.id], caption: "The bees", sound: Sound(seconds: 74, photoID: photo.id)), to: family, by: elena)
+        let told = try await first("the story", in: backend.photos(in: family)) { $0.contains { $0.isVisible && $0.sound != nil } }
+        let story = try XCTUnwrap(told.first { $0.sound != nil })
+        XCTAssertEqual(story.sound, Sound(seconds: 74, photoID: photo.id))
+        let heard = try await backend.imageData(at: XCTUnwrap(story.originalPath))
+        XCTAssertEqual(heard, sound.data)
+        try await backend.delete(story, from: family)
+        _ = try await first("only the photo is left", in: backend.photos(in: family)) { $0.count == 1 }
 
         step("Elena exports the archive")
         let session = FamilySession(family: family, account: elena, backend: backend)

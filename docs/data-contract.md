@@ -1,14 +1,16 @@
 # Aevum Data Contract
 
 Status: **Canonical v3**  
-Contract version: **3.3.0**  
-Effective: 2026-12-28 (3.2.0, 3.1.0, 3.0.0, 2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
+Contract version: **3.4.0**  
+Effective: 2026-12-28 (3.3.0, 3.2.0, 3.1.0, 3.0.0, 2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
 Tracks: [AEV-004](https://github.com/HybridCloudWorks/Proj-App_Aevum/issues/138)
 
 This document is the authoritative persistence contract shared by the
 Apple app, Firebase Security Rules, indexes, and backend processors. New fields or paths
 must be added here before production code depends on them. Breaking changes
 require a new major contract version and an explicit migration.
+
+**Version 3.4.0** lets an original be a recording (`audio/mp4`), described by `sound`.
 
 **Version 3.3.0** adds `record` to a media item, which makes it a page of a document.
 
@@ -262,6 +264,7 @@ Canonical record for one client upload and all derivatives.
 | `storage.displayPath` | string | after processing | Trusted processor only |
 | `storage.thumbnailPath` | string | after processing | Trusted processor only |
 | `memberIds` / `albumIds` | ID[] | no | Owner/editor editable |
+| `sound` | `{ seconds, photoId }` | no | Immutable. Missing on a picture. `photoId` is the photo the story is about, or null |
 | `record` | `{ id, kind, page }` or null | no | Owner/editor editable. Missing on a photo |
 | `faces` | face[] | no | Owner/editor editable |
 | `title`, `description`, `tags`, `date`, `place` | content | no | Owner/editor editable |
@@ -304,8 +307,9 @@ Append-only backend provenance. Required fields: `eventType`, `actorType`,
 | Member photo (retired) | `families/{familyId}/members/{personId}/{fileName}` | Family reads, editor deletes; nobody adds |
 | Managed assets | `public/{path}` | Authenticated read; admin write |
 
-Client image uploads are limited to JPEG, PNG, TIFF, WebP, HEIC, or HEIF and
-10 MiB. Original objects are immutable. The Firebase Storage original path is
+Client uploads are limited to JPEG, PNG, TIFF, WebP, HEIC and HEIF pictures and AAC
+recordings in an MPEG-4 file (`audio/mp4`), and to 10 MiB. A recording is archived like a
+picture and gets no derivatives. Original objects are immutable. The Firebase Storage original path is
 the client upload front door; the archive bucket holds exact source generations,
 and Firebase Storage holds display/thumbnail derivatives. The legacy gallery
 bucket receives no new application dependencies.

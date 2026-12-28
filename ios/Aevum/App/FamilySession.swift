@@ -7,7 +7,7 @@ import Observation
 final class FamilySession {
     struct Upload: Identifiable {
         let id = UUID()
-        let image: PreparedImage
+        let file: PreparedFile
         let draft: PhotoDraft
         var failure: AevumError?
     }
@@ -18,11 +18,13 @@ final class FamilySession {
 
     private(set) var graph = FamilyGraph([])
     private(set) var layout = TreeLayout(FamilyGraph([]))
-    /// Everything the family keeps as a picture.
+    /// Every file the family keeps.
     private(set) var items: [Photo] = []
-    /// Those that are photos, and not pages of a document.
+    /// Those that are photos, and not pages of a document or recordings.
     private(set) var photos: [Photo] = []
     private(set) var records: [FamilyRecord] = []
+    /// Recordings of somebody telling a story, newest first.
+    private(set) var stories: [Photo] = []
     private(set) var collaborators: [Member] = []
     private(set) var invitations: [Invitation] = []
     private(set) var plan: FamilyPlan?
@@ -78,7 +80,8 @@ final class FamilySession {
             },
             watch({ $0.photos(in: $1) }) { session, photos in
                 session.items = photos.filter(\.isVisible)
-                session.photos = session.items.filter { $0.record == nil }
+                session.photos = session.items.filter { $0.record == nil && $0.sound == nil }
+                session.stories = session.items.filter { $0.sound != nil }.sorted { $0.addedAt > $1.addedAt }
                 session.records = FamilyRecord.gather(session.items)
                 if !session.hasLoadedPhotos { session.clearAbandonedUploads(photos) }
                 session.hasLoadedPhotos = true
@@ -174,6 +177,9 @@ final class FamilySession {
         records.filter { $0.personIDs.contains(person.id) }
     }
 
+    func stories(of person: Person) -> [Photo] { stories.filter { $0.personIDs.contains(person.id) } }
+    func stories(about photo: Photo) -> [Photo] { stories.filter { $0.sound?.photoID == photo.id } }
+
     func portrait(of person: Person) -> Photo? {
         person.photoID.flatMap { id in photos.first { $0.id == id } }
     }
@@ -182,10 +188,12 @@ final class FamilySession {
     var isOverAllowance: Bool { usedBytes > allowance }
 
     /// While the numbers are on their way, the server is the one to say no.
-    func hasRoom(for image: PreparedImage) -> Bool {
+    func hasRoom(for bytes: Int) -> Bool {
         guard hasLoadedUsage, hasLoadedPlan else { return true }
-        return usedBytes + image.data.count <= allowance
+        return usedBytes + bytes <= allowance
     }
+
+    func hasRoom(for image: PreparedImage) -> Bool { hasRoom(for: image.data.count) }
 
     func delete(_ photo: Photo) async throws {
         try await backend.delete(photo, from: family)
@@ -208,12 +216,14 @@ final class FamilySession {
             var draft = draft
             if index > 0 { draft.story = "" }
             draft.record = RecordPage(recordID: id, kind: kind, number: index + 1)
-            await upload(page, draft)
+            await upload(PreparedFile(page), draft)
         }
     }
 
-    func upload(_ image: PreparedImage, _ draft: PhotoDraft = PhotoDraft()) async {
-        let upload = Upload(image: image, draft: draft)
+    func upload(_ image: PreparedImage) async { await upload(PreparedFile(image), PhotoDraft()) }
+
+    func upload(_ file: PreparedFile, _ draft: PhotoDraft) async {
+        let upload = Upload(file: file, draft: draft)
         uploads.append(upload)
         await send(upload)
     }
@@ -230,14 +240,14 @@ final class FamilySession {
 
     private func send(_ upload: Upload) async {
         do {
-            guard hasRoom(for: upload.image) else { throw AevumError.archiveFull }
-            try await backend.add(upload.image, upload.draft, to: family, by: account)
+            guard hasRoom(for: upload.file.data.count) else { throw AevumError.archiveFull }
+            try await backend.add(upload.file, upload.draft, to: family, by: account)
             uploads.removeAll { $0.id == upload.id }
         } catch {
             guard let index = uploads.firstIndex(where: { $0.id == upload.id }) else { return }
             let failure = error as? AevumError ?? .unavailable
             // A relative can take the last space in the same moment.
-            uploads[index].failure = failure == .notAllowed && !hasRoom(for: upload.image) ? .archiveFull : failure
+            uploads[index].failure = failure == .notAllowed && !hasRoom(for: upload.file.data.count) ? .archiveFull : failure
         }
     }
 }

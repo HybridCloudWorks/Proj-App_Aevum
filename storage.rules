@@ -1,4 +1,4 @@
-// Canonical object paths and ownership semantics: docs/data-contract.md (v3.3.0)
+// Canonical object paths and ownership semantics: docs/data-contract.md (v3.4.0)
 //
 // Google lets one decision here read at most two Firestore documents, and refuses
 // the request when it needs a third. The emulator does not. So
@@ -63,11 +63,12 @@ service firebase.storage {
         media.data.bytes == request.resource.size;
     }
 
-    function isSupportedImage() {
-      return request.resource.contentType.matches('image/(jpeg|png|tiff|webp|heic|heif)');
+    // A picture, or somebody telling a story.
+    function isSupportedOriginal() {
+      return request.resource.contentType.matches('image/(jpeg|png|tiff|webp|heic|heif)|audio/mp4');
     }
 
-    function imageWithinLimit() {
+    function originalWithinLimit() {
       return request.resource.size <= 10 * 1024 * 1024;
     }
 
@@ -88,8 +89,8 @@ service firebase.storage {
       allow create: if resource == null &&
         canReadFamily(familyId) &&
         isReservedUpload(familyId, mediaId, fileName) &&
-        isSupportedImage() &&
-        imageWithinLimit();
+        isSupportedOriginal() &&
+        originalWithinLimit();
       allow update: if false;
       allow delete: if canWriteFamily(familyId);
     }

@@ -48,13 +48,13 @@ struct ArchivePage {
 
     private var navigation: String {
         let people = snapshot.graph.people.isEmpty ? [] : ["<a href=\"#people\">People</a>"]
-        return (people + groups.map { "<a href=\"#y\($0.name)\">\($0.name)</a>" }).joined(separator: "\n")
+        return (people + groups.map { "<a href=\"#\(Self.anchor($0.name))\">\($0.name)</a>" }).joined(separator: "\n")
     }
 
     private var notCopied: String {
         let count = snapshot.items.filter { missing.contains($0.id) }.count
         guard count > 0 else { return "" }
-        return "<p class=\"warning\">Photos that couldn't be copied: \(count). They are marked below.</p>\n"
+        return "<p class=\"warning\">Files that couldn't be copied: \(count). They are marked below.</p>\n"
     }
 
     private var people: String {
@@ -91,12 +91,15 @@ struct ArchivePage {
             let names = relatives.map { "<a href=\"#i\(Self.safe($0.id))\">\(Self.safe($0.name))</a>" }
             facts.append("\(title): \(names.joined(separator: ", "))")
         }
+        let stories = snapshot.photos(of: person).filter { $0.photo.sound != nil }
+            .map { "<a href=\"#p\(Self.safe($0.id))\">\(Self.safe($0.photo.caption.isEmpty ? "Story" : $0.photo.caption))</a>" }
+        if !stories.isEmpty { facts.append("Voice stories: \(stories.joined(separator: ", "))") }
         guard !facts.isEmpty else { return "" }
         return "<ul>\n\(facts.map { "<li>\($0)</li>" }.joined(separator: "\n"))\n</ul>\n"
     }
 
     private func pictures(of person: Person) -> String {
-        let items = snapshot.photos(of: person).filter { !missing.contains($0.id) }
+        let items = snapshot.photos(of: person).filter { !missing.contains($0.id) && $0.photo.sound == nil }
         guard !items.isEmpty else { return "" }
         let pictures = items.map { item in
             "<a href=\"#p\(Self.safe(item.id))\"><img loading=\"lazy\" src=\"\(Self.link(item.preview))\" alt=\"\(Self.title(of: item))\"></a>"
@@ -108,7 +111,7 @@ struct ArchivePage {
         groups.map { group in
             let figures = group.items.map(figure)
             return """
-            <section id="y\(group.name)">
+            <section id="\(Self.anchor(group.name))">
             <h2>\(group.name)</h2>
             <div class="photos">
             \(figures.joined(separator: "\n"))
@@ -121,7 +124,9 @@ struct ArchivePage {
     private func figure(_ item: ArchiveSnapshot.Item) -> String {
         let photo = item.photo
         let picture = missing.contains(item.id)
-            ? "<p class=\"warning\">This photo couldn't be copied.</p>"
+            ? "<p class=\"warning\">This one couldn't be copied.</p>"
+            : photo.sound != nil
+            ? "<audio controls preload=\"none\" src=\"\(Self.link(item.file))\"></audio>"
             : "<a href=\"\(Self.link(item.file))\"><img loading=\"lazy\" src=\"\(Self.link(item.preview))\" alt=\"\(Self.title(of: item))\"></a>"
         let names = photo.personIDs.compactMap { snapshot.graph[$0] }
             .map { "<a href=\"#i\(Self.safe($0.id))\">\(Self.safe($0.name))</a>" }
@@ -135,6 +140,8 @@ struct ArchivePage {
         </figure>
         """
     }
+
+    private static func anchor(_ group: String) -> String { "y" + group.replacingOccurrences(of: " ", with: "-") }
 
     // MARK: - Text
 
@@ -176,6 +183,7 @@ struct ArchivePage {
     .photos { display: grid; gap: 28px 20px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
     figure { margin: 0; }
     figure img { border-radius: 8px; display: block; max-width: 100%; }
+    audio { width: 100%; }
     figcaption { margin-top: 8px; }
     figcaption p { margin: 6px 0; }
     small { color: var(--quiet); display: block; font-size: 14px; }

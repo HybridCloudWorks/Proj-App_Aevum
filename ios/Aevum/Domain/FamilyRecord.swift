@@ -38,6 +38,7 @@ struct PhotoDraft: Hashable, Sendable {
     var takenAt: Date?
     var place: Place?
     var record: RecordPage?
+    var sound: Sound?
 }
 
 /// A document of one or more pages. Each page is stored like a photo. The title,

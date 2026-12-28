@@ -243,19 +243,19 @@ final class DemoBackend: ArchiveBackend {
         stream(usage) { $0[family.id] ?? 0 }
     }
 
-    func add(_ image: PreparedImage, _ draft: PhotoDraft, to family: Family, by account: Account) async throws {
+    func add(_ file: PreparedFile, _ draft: PhotoDraft, to family: Family, by account: Account) async throws {
         try failIfAsked()
-        let used = usage.value[family.id, default: 0] + image.data.count
+        let used = usage.value[family.id, default: 0] + file.data.count
         guard used <= StorageAllowance.bytes(with: plans.value[family.id]) else { throw AevumError.notAllowed }
         usage.value[family.id] = used
         let id = UUID().uuidString
-        let path = "families/\(family.id)/media/\(id)/original/photo.\(image.fileExtension)"
-        files[path] = image.data
+        let path = "families/\(family.id)/media/\(id)/original/\(file.name)"
+        files[path] = file.data
         allPhotos.value[family.id, default: []].append(Photo(
             id: id, caption: draft.caption, story: draft.story, personIDs: draft.personIDs,
-            takenAt: draft.takenAt ?? (draft.record == nil ? image.takenAt : nil), place: draft.place,
-            record: draft.record, addedAt: Date(), addedBy: account.id,
-            bytes: image.data.count, originalPath: path
+            takenAt: draft.takenAt ?? (draft.record == nil ? file.takenAt : nil), place: draft.place,
+            record: draft.record, sound: draft.sound, addedAt: Date(), addedBy: account.id,
+            bytes: file.data.count, originalPath: path
         ))
     }
 
@@ -405,6 +405,14 @@ final class DemoBackend: ArchiveBackend {
                 addedAt: Date(timeIntervalSinceNow: -86400), addedBy: owner.id, status: .processed, originalPath: path
             ))
         }
+        let story = "families/\(family.id)/media/story/original/story.m4a"
+        files[story] = Self.hum(seconds: 2)
+        photos.append(Photo(
+            id: "story", caption: "The winter the bees survived",
+            story: "We carried the hives into the kitchen, all four of them, and your grandmother never said a word.",
+            personIDs: ["arthur", "david"], sound: Sound(seconds: 74, photoID: "photo-1"),
+            addedAt: Date(timeIntervalSinceNow: -7200), addedBy: "demo-theo", status: .processed, originalPath: story
+        ))
         allPhotos.value = [family.id: photos]
         usage.value = [family.id: 1_640_000_000]
         plans.value = [family.id: FamilyPlan(
@@ -414,6 +422,19 @@ final class DemoBackend: ArchiveBackend {
             code: InvitationCode(rawValue: "7KQ2M9XWT4HB6RNP")!, familyID: family.id, familyName: family.name,
             role: .viewer, createdBy: owner.id, expiresAt: Date(timeIntervalSinceNow: 5 * 24 * 60 * 60)
         )]
+    }
+
+    /// A quiet tone, as the plainest sound file there is.
+    private static func hum(seconds: Int) -> Data {
+        let rate = 8000
+        let samples = (0..<rate * seconds).map { Int16(3000 * sin(Double($0) * 2 * .pi * 220 / Double(rate))) }
+        func bytes<Number: FixedWidthInteger>(_ number: Number) -> Data { withUnsafeBytes(of: number.littleEndian) { Data($0) } }
+        var file = Data("RIFF".utf8) + bytes(UInt32(36 + samples.count * 2)) + Data("WAVEfmt ".utf8)
+        file += bytes(UInt32(16)) + bytes(UInt16(1)) + bytes(UInt16(1)) + bytes(UInt32(rate))
+        file += bytes(UInt32(rate * 2)) + bytes(UInt16(2)) + bytes(UInt16(16))
+        file += Data("data".utf8) + bytes(UInt32(samples.count * 2))
+        for sample in samples { file += bytes(sample) }
+        return file
     }
 
     private static func letter(page: Int) -> Data {
