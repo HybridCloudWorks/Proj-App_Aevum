@@ -19,7 +19,7 @@ struct PassingOnSection: View {
                 LabeledContent {
                     Text(session.heir?.name ?? "Nobody").foregroundStyle(.secondary)
                 } label: {
-                    Label("Pass it on", systemImage: "arrow.turn.up.forward")
+                    Label("Pass it on", systemImage: "arrowshape.turn.up.forward")
                 }
             }
             .sheet(isPresented: $isChoosing) { PassingOnView() }
