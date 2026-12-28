@@ -1,14 +1,19 @@
 # Aevum Data Contract
 
-Status: **Canonical v3**  
-Contract version: **3.4.0**  
-Effective: 2026-12-28 (3.3.0, 3.2.0, 3.1.0, 3.0.0, 2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
+Status: **Canonical v4**  
+Contract version: **4.0.0**  
+Effective: 2026-12-28 (3.4.0, 3.3.0, 3.2.0, 3.1.0, 3.0.0, 2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
 Tracks: [AEV-004](https://github.com/HybridCloudWorks/Proj-App_Aevum/issues/138)
 
 This document is the authoritative persistence contract shared by the
 Apple app, Firebase Security Rules, indexes, and backend processors. New fields or paths
 must be added here before production code depends on them. Breaking changes
 require a new major contract version and an explicit migration.
+
+**Version 4.0.0** lets the owner hide a person or a media item. Every one of them must
+have `hidden` now, and relatives have to ask for `hidden == false`, so older clients
+can't show relatives anything. A record from before has no `hidden` and only the owner
+sees it until they save it again.
 
 **Version 3.4.0** lets an original be a recording (`audio/mp4`), described by `sound`.
 
@@ -240,9 +245,15 @@ Required identity fields are `familyId`, `createdBy`, `createdAt`, and
 | `parentIds` | person ID[] | The only stored parent-child link; children are derived from it |
 | `spouseIds` | person ID[] | Stored on both people in one batch |
 | `photoMediaId` | media ID or null | The media item used as this person's picture |
+| `hidden` | boolean, required | True when only the owner can see this person. Only the owner changes it |
 
 A **place** is `{ name, latitude, longitude }`. The name is what the family calls it. Both
 numbers are null for a place that is on no map.
+
+**Hiding** a person hides every record and recording about them, and every photo in which
+nobody else is named, before the person's own record. Links to them stay on other people
+as an ID that relatives can't look up. Showing the person again shows only the person.
+Whoever owns the archive sees everything, so a new owner does too.
 
 Relationships are links between people, never labels such as "Father", because a
 label is only true from one person's point of view. `role` and `childIds` from
@@ -264,6 +275,7 @@ Canonical record for one client upload and all derivatives.
 | `storage.displayPath` | string | after processing | Trusted processor only |
 | `storage.thumbnailPath` | string | after processing | Trusted processor only |
 | `memberIds` / `albumIds` | ID[] | no | Owner/editor editable |
+| `hidden` | boolean | yes | True when only the owner can see it. Only the owner changes it |
 | `sound` | `{ seconds, photoId }` | no | Immutable. Missing on a picture. `photoId` is the photo the story is about, or null |
 | `record` | `{ id, kind, page }` or null | no | Owner/editor editable. Missing on a photo |
 | `faces` | face[] | no | Owner/editor editable |
@@ -303,7 +315,7 @@ Append-only backend provenance. Required fields: `eventType`, `actorType`,
 | --- | --- | --- |
 | Profile image (retired) | `users/{uid}/profile/{fileName}` | Owner reads and deletes; nobody adds |
 | Original media | `families/{familyId}/media/{mediaId}/original/{fileName}` | The person who reserved the record creates it once, with the reserved name and size |
-| Derivatives | `families/{familyId}/media/{mediaId}/derived/{generation}/{fileName}` | Family-readable; trusted processor writes |
+| Derivatives | `families/{familyId}/media/{mediaId}/derived/{generation}/{fileName}` | Readable like its media item; trusted processor writes |
 | Member photo (retired) | `families/{familyId}/members/{personId}/{fileName}` | Family reads, editor deletes; nobody adds |
 | Managed assets | `public/{path}` | Authenticated read; admin write |
 

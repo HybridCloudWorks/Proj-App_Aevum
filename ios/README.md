@@ -12,6 +12,9 @@ relatives its owner invites. The server is the Firebase project described in
 - One search across people, stories, captions, months and years
 - A family tree with parents, partners, children, brothers and sisters, dates that may be incomplete,
   and stories
+- Hiding: the owner can keep a person, photo, record or story to themselves. The server refuses it to everybody
+  else, also in the export a relative makes
+- A lock with Face ID, Touch ID or Optic ID, off until somebody turns it on
 - Voice stories: a relative records one, about a person or a photo. The device can write down what is said
 - Records: certificates, letters and other papers, scanned or from photos, with as many pages as they have. The
   device can read the words on them, which makes them searchable

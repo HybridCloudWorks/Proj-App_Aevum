@@ -48,14 +48,17 @@ protocol ArchiveBackend: AnyObject {
     func claim(_ signedTransaction: String, for family: Family, by account: Account) async throws
 
     // The tree
-    func people(in family: Family) -> AsyncThrowingStream<[Person], Error>
+    /// The server refuses a relative who asks for everything, hidden people included.
+    func people(in family: Family, for account: Account) -> AsyncThrowingStream<[Person], Error>
     /// Saves people whose records changed. `new` names the ones to create.
     func save(_ people: [Person], new: Set<String>, in family: Family, by account: Account) async throws
+    /// Hides the items first, so nothing about the person is ever left in sight.
+    func hide(_ person: Person, with items: [Photo], in family: Family) async throws
     func delete(_ person: Person, saving changed: [Person], untagging photos: [Photo], in family: Family) async throws
 
     // Photos
     /// Every file the family keeps: photos, the pages of documents and recordings.
-    func photos(in family: Family) -> AsyncThrowingStream<[Photo], Error>
+    func photos(in family: Family, for account: Account) -> AsyncThrowingStream<[Photo], Error>
     /// Bytes of original photos the family keeps, as the server counts them.
     func usedBytes(in family: Family) -> AsyncThrowingStream<Int, Error>
     func add(_ file: PreparedFile, _ draft: PhotoDraft, to family: Family, by account: Account) async throws

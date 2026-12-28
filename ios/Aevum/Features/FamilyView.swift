@@ -86,6 +86,7 @@ struct FamilyView: View {
     private static var firstRoute: [Person.ID] {
         #if DEBUG
         if DemoLaunch.current.screen == "person" { return ["david"] }
+        if DemoLaunch.current.screen == "hidden" { return ["clara"] }
         #endif
         return []
     }
@@ -246,6 +247,12 @@ private struct TreeCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.card, in: .rect(cornerRadius: 16))
         .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.quaternary) }
+        .overlay(alignment: .topTrailing) {
+            if person.isHidden {
+                Image(systemName: "eye.slash").font(.caption).foregroundStyle(.secondary).padding(8)
+                    .accessibilityLabel("Only you can see this")
+            }
+        }
         .highlightsOnHover(cornerRadius: 16)
         .accessibilityElement(children: .combine)
     }

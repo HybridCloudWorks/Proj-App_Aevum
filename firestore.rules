@@ -1,4 +1,4 @@
-// Canonical schema and authorization semantics: docs/data-contract.md (v3.4.0)
+// Canonical schema and authorization semantics: docs/data-contract.md (v4.0.0)
 rules_version = '2';
 
 service cloud.firestore {
@@ -44,6 +44,29 @@ service cloud.firestore {
     function canReadFamily(familyId) {
       return isAdmin() ||
         (isSignedIn() && request.auth.uid in familyDoc(familyId).data.collaboratorIds);
+    }
+
+    // A person, photo or recording that is hidden belongs to the owner alone. A
+    // relative has to ask for what isn't hidden, so a record that doesn't say so
+    // stays out of their sight.
+    function canReadContent(content) {
+      return isAdmin() ||
+        isFamilyOwner(content.familyId) ||
+        (canReadFamily(content.familyId) && content.hidden == false);
+    }
+
+    // Only the owner hides something, shows it again or changes it meanwhile.
+    function canWriteContent(content) {
+      return canWriteFamily(content.familyId) &&
+        content.hidden is bool &&
+        (content.hidden == false || isAdmin() || isFamilyOwner(content.familyId));
+    }
+
+    // What was stored before anything could be hidden is still the owner's.
+    function canChangeContent() {
+      return isAdmin() ||
+        isFamilyOwner(resource.data.familyId) ||
+        (canWriteFamily(resource.data.familyId) && resource.data.hidden == false);
     }
 
     function canWriteFamily(familyId) {
@@ -349,6 +372,7 @@ service cloud.firestore {
           'date',
           'place',
           'record',
+          'hidden',
           'albumIds',
           'updatedAt'
         ]);
@@ -501,16 +525,17 @@ service cloud.firestore {
     // Genealogical people. These records never grant application access.
     // -----------------------------------------------------------------------
     match /family_members/{personId} {
-      allow read: if canReadFamily(resource.data.familyId);
+      allow read: if canReadContent(resource.data);
 
       allow create: if isSignedIn() &&
         request.resource.data.createdBy == request.auth.uid &&
-        canWriteFamily(request.resource.data.familyId);
+        canWriteContent(request.resource.data);
 
-      allow update: if canWriteFamily(resource.data.familyId) &&
-        familyScopedIdentityUnchanged();
+      allow update: if canChangeContent() &&
+        familyScopedIdentityUnchanged() &&
+        canWriteContent(request.resource.data);
 
-      allow delete: if canWriteFamily(resource.data.familyId);
+      allow delete: if canChangeContent();
     }
 
     // -----------------------------------------------------------------------
@@ -519,23 +544,23 @@ service cloud.firestore {
     // client Rules when writing processing/derivative fields.
     // -----------------------------------------------------------------------
     match /media_items/{mediaId} {
-      allow read: if canReadFamily(resource.data.familyId);
+      allow read: if canReadContent(resource.data);
 
       allow create: if isSignedIn() &&
         request.resource.data.createdBy == request.auth.uid &&
         request.resource.data.uploadedBy == request.auth.uid &&
-        canWriteFamily(request.resource.data.familyId) &&
+        canWriteContent(request.resource.data) &&
         mediaReservationValid(mediaId);
 
-      allow update: if canWriteFamily(resource.data.familyId) &&
+      allow update: if canChangeContent() &&
         mediaIdentityUnchanged() &&
         (
           mediaUploadFinalizationValid() ||
           mediaUploadFailureValid() ||
-          mediaContentUpdateValid()
+          (mediaContentUpdateValid() && canWriteContent(request.resource.data))
         );
 
-      allow delete: if canWriteFamily(resource.data.familyId);
+      allow delete: if canChangeContent();
     }
 
     // -----------------------------------------------------------------------

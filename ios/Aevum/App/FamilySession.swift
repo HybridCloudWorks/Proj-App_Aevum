@@ -14,7 +14,10 @@ final class FamilySession {
 
     let account: Account
     let backend: any ArchiveBackend
-    var family: Family
+    var family: Family {
+        // The owner sees more than relatives do, so a new one has to ask again.
+        didSet { if family.ownerID != oldValue.ownerID, !tasks.isEmpty { start() } }
+    }
 
     private(set) var graph = FamilyGraph([])
     private(set) var layout = TreeLayout(FamilyGraph([]))
@@ -73,12 +76,12 @@ final class FamilySession {
         stop()
         problem = nil
         tasks = [
-            watch({ $0.people(in: $1) }) { session, people in
+            watch({ [account] in $0.people(in: $1, for: account) }) { session, people in
                 session.graph = FamilyGraph(people)
                 session.layout = TreeLayout(session.graph)
                 session.hasLoadedPeople = true
             },
-            watch({ $0.photos(in: $1) }) { session, photos in
+            watch({ [account] in $0.photos(in: $1, for: account) }) { session, photos in
                 session.items = photos.filter(\.isVisible)
                 session.photos = session.items.filter { $0.record == nil && $0.sound == nil }
                 session.stories = session.items.filter { $0.sound != nil }.sorted { $0.addedAt > $1.addedAt }
@@ -158,6 +161,15 @@ final class FamilySession {
         try await backend.save(graph.unlinking(relative, as: relation, of: person), new: [], in: family, by: account)
     }
 
+    /// Photos and records that go out of sight together with this person.
+    func itemsToHide(with person: Person) -> [Photo] { graph.itemsToHide(with: person, among: items) }
+
+    func hide(_ person: Person) async throws {
+        var person = person
+        person.isHidden = true
+        try await backend.hide(person, with: itemsToHide(with: person), in: family)
+    }
+
     func delete(_ person: Person) async throws {
         try await backend.delete(
             person,
@@ -166,6 +178,8 @@ final class FamilySession {
             in: family
         )
     }
+
+    var hiddenCount: Int { people.filter(\.isHidden).count + items.filter(\.isHidden).count }
 
     // MARK: Photos
 

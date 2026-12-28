@@ -39,6 +39,7 @@ struct PhotoDraft: Hashable, Sendable {
     var place: Place?
     var record: RecordPage?
     var sound: Sound?
+    var isHidden = false
 }
 
 /// A document of one or more pages. Each page is stored like a photo. The title,
@@ -54,6 +55,7 @@ struct FamilyRecord: Identifiable, Hashable, Sendable {
     var date: Date? { first.takenAt }
     var place: Place? { first.place }
     var personIDs: [Person.ID] { first.personIDs }
+    var isHidden: Bool { pages.contains(where: \.isHidden) }
 
     /// Puts pages together, newest document first.
     static func gather(_ items: [Photo]) -> [FamilyRecord] {
@@ -75,6 +77,7 @@ struct FamilyRecord: Identifiable, Hashable, Sendable {
             edited.place = draft.place
             edited.personIDs = draft.personIDs
             edited.record?.kind = kind
+            edited.isHidden = draft.isHidden
             return edited == page ? nil : edited
         }
     }

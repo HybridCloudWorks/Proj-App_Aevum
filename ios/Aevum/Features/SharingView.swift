@@ -65,6 +65,8 @@ struct SharingView: View {
                     }
                 }
 
+                LockSection()
+
                 Section {
                     Button("Sign out") { Task { await runner.run { try await model.backend.signOut() } } }
                     Button("Delete my account", role: .destructive) { isDeletingAccount = true }
@@ -123,7 +125,8 @@ struct SharingView: View {
                 }
             }
         } message: { member in
-            Text("\(member.name) will decide who can see it and can delete it. You can still add and edit. Only they can hand it back.")
+            Text("\(member.name) will decide who can see it and can delete it. You can still add and edit. Only they can hand it back."
+                + (session.hiddenCount == 0 ? "" : " They will see everything you hid, and you won't any more."))
         }
         .confirmationDialog("Leave \(session.family.name)?", isPresented: $isLeaving, titleVisibility: .visible) {
             Button("Leave", role: .destructive) {

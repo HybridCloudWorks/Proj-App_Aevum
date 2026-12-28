@@ -119,6 +119,7 @@ async function main() {
   });
 
   await setDoc(personRef, {
+    hidden: false,
     familyId,
     createdBy: ownerId,
     name: "Golden Person",
@@ -131,6 +132,7 @@ async function main() {
   });
 
   await reservePhoto(owner.firestore, mediaId, {
+    hidden: false,
     familyId,
     createdBy: ownerId,
     uploadedBy: ownerId,
@@ -236,6 +238,7 @@ async function main() {
 
   const failedMediaId = "failed-upload-" + runId;
   await reservePhoto(owner.firestore, failedMediaId, {
+    hidden: false,
     familyId,
     createdBy: ownerId,
     uploadedBy: ownerId,
@@ -271,6 +274,7 @@ async function main() {
 
   const malformedMediaId = "malformed-upload-" + runId;
   await reservePhoto(owner.firestore, malformedMediaId, {
+    hidden: false,
     familyId,
     createdBy: ownerId,
     uploadedBy: ownerId,

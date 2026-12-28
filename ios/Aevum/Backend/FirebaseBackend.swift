@@ -415,8 +415,28 @@ final class FirebaseBackend: ArchiveBackend {
 
     // MARK: - The tree
 
-    func people(in family: Family) -> AsyncThrowingStream<[Person], Error> {
-        listen(store.collection("family_members").whereField("familyId", isEqualTo: family.id), Self.person)
+    func people(in family: Family, for account: Account) -> AsyncThrowingStream<[Person], Error> {
+        listen(visible(store.collection("family_members"), in: family, to: account), Self.person)
+    }
+
+    private func visible(_ collection: CollectionReference, in family: Family, to account: Account) -> Query {
+        let all = collection.whereField("familyId", isEqualTo: family.id)
+        return account.id == family.ownerID ? all : all.whereField("hidden", isEqualTo: false)
+    }
+
+    func hide(_ person: Person, with items: [Photo], in family: Family) async throws {
+        for start in stride(from: 0, to: items.count, by: 400) {
+            let batch = store.batch()
+            for item in items[start..<min(start + 400, items.count)] {
+                batch.updateData([
+                    "hidden": true, "updatedAt": FieldValue.serverTimestamp(),
+                ], forDocument: store.collection("media_items").document(item.id))
+            }
+            try await commit(batch, waitForServer: true)
+        }
+        let batch = store.batch()
+        batch.updateData(Self.fields(of: person), forDocument: store.collection("family_members").document(person.id))
+        try await commit(batch, waitForServer: true)
     }
 
     func save(_ people: [Person], new: Set<String>, in family: Family, by account: Account) async throws {
@@ -455,10 +475,9 @@ final class FirebaseBackend: ArchiveBackend {
 
     // MARK: - Photos
 
-    func photos(in family: Family) -> AsyncThrowingStream<[Photo], Error> {
+    func photos(in family: Family, for account: Account) -> AsyncThrowingStream<[Photo], Error> {
         listen(
-            store.collection("media_items")
-                .whereField("familyId", isEqualTo: family.id)
+            visible(store.collection("media_items"), in: family, to: account)
                 .order(by: "createdAt", descending: true),
             Self.photo
         )
@@ -509,6 +528,7 @@ final class FirebaseBackend: ArchiveBackend {
             "storage": [String: Any](),
             "fileName": file.name,
             "bytes": file.data.count,
+            "hidden": draft.isHidden,
             "createdAt": FieldValue.serverTimestamp(),
             "updatedAt": FieldValue.serverTimestamp(),
         ]
@@ -566,6 +586,7 @@ final class FirebaseBackend: ArchiveBackend {
             "date": Self.orNull(photo.takenAt.map { Timestamp(date: $0) }),
             "place": Self.orNull(Self.fields(of: photo.place)),
             "record": Self.orNull(photo.record.map { Self.fields(of: $0) }),
+            "hidden": photo.isHidden,
             "updatedAt": FieldValue.serverTimestamp(),
         ], forDocument: store.collection("media_items").document(photo.id))
         try await commit(batch, waitForServer: false)
@@ -663,6 +684,8 @@ final class FirebaseBackend: ArchiveBackend {
         person.parentIDs = data["parentIds"] as? [String] ?? []
         person.spouseIDs = data["spouseIds"] as? [String] ?? []
         person.photoID = data["photoMediaId"] as? String
+        // Nobody but the owner gets a record that doesn't say.
+        person.isHidden = data["hidden"] as? Bool ?? true
         return person
     }
 
@@ -684,6 +707,7 @@ final class FirebaseBackend: ArchiveBackend {
             "parentIds": person.parentIDs,
             "spouseIds": person.spouseIDs,
             "photoMediaId": orNull(person.photoID),
+            "hidden": person.isHidden,
             "updatedAt": FieldValue.serverTimestamp(),
         ]
     }
@@ -735,6 +759,7 @@ final class FirebaseBackend: ArchiveBackend {
             sound: (data["sound"] as? [String: Any]).map {
                 Sound(seconds: $0["seconds"] as? Int ?? 0, photoID: $0["photoId"] as? String)
             },
+            isHidden: data["hidden"] as? Bool ?? true,
             addedAt: (data["createdAt"] as? Timestamp)?.dateValue() ?? Date(),
             addedBy: addedBy,
             status: status,

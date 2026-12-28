@@ -77,6 +77,7 @@ struct PhotoView: View {
 
     private func details(_ photo: Photo) -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            if photo.isHidden { HiddenBadge() }
             if !photo.caption.isEmpty {
                 Text(photo.caption).font(.system(.title2, design: .serif, weight: .semibold))
             }
@@ -212,6 +213,7 @@ private struct PhotoEditor: View {
                         photo.personIDs.append(person.id)
                     }
                 }
+                if session.isOwner { HiddenSection(isHidden: $photo.isHidden) }
             }
             .navigationTitle("Edit photo")
             .task {

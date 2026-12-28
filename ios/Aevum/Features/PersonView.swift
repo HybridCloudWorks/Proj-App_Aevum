@@ -35,6 +35,7 @@ struct PersonView: View {
                         .font(.system(.title, design: .serif, weight: .semibold))
                         .multilineTextAlignment(.center)
                     dates(person)
+                    if person.isHidden { HiddenBadge() }
                 }
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)

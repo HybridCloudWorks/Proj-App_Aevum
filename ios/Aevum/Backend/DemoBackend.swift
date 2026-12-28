@@ -202,8 +202,8 @@ final class DemoBackend: ArchiveBackend {
 
     // MARK: People
 
-    func people(in family: Family) -> AsyncThrowingStream<[Person], Error> {
-        stream(allPeople) { $0[family.id] ?? [] }
+    func people(in family: Family, for account: Account) -> AsyncThrowingStream<[Person], Error> {
+        stream(allPeople) { ($0[family.id] ?? []).filter { !$0.isHidden || family.ownerID == account.id } }
     }
 
     func save(_ people: [Person], new: Set<String>, in family: Family, by account: Account) async throws {
@@ -217,6 +217,25 @@ final class DemoBackend: ArchiveBackend {
             }
         }
         allPeople.value[family.id] = current
+    }
+
+    /// For the screenshot of what only the owner sees.
+    func hideSomebody() {
+        for (family, people) in allPeople.value {
+            allPeople.value[family] = people.map { person in
+                var person = person
+                if person.id == "clara" { person.isHidden = true }
+                return person
+            }
+        }
+    }
+
+    func hide(_ person: Person, with items: [Photo], in family: Family) async throws {
+        for var item in items {
+            item.isHidden = true
+            try await update(item)
+        }
+        try await save([person], new: [], in: family, by: Account(id: family.ownerID, displayName: family.ownerName))
     }
 
     func delete(_ person: Person, saving changed: [Person], untagging photos: [Photo], in family: Family) async throws {
@@ -235,8 +254,8 @@ final class DemoBackend: ArchiveBackend {
 
     // MARK: Photos
 
-    func photos(in family: Family) -> AsyncThrowingStream<[Photo], Error> {
-        stream(allPhotos) { ($0[family.id] ?? []).sorted { $0.addedAt > $1.addedAt } }
+    func photos(in family: Family, for account: Account) -> AsyncThrowingStream<[Photo], Error> {
+        stream(allPhotos) { ($0[family.id] ?? []).filter { !$0.isHidden || family.ownerID == account.id }.sorted { $0.addedAt > $1.addedAt } }
     }
 
     func usedBytes(in family: Family) -> AsyncThrowingStream<Int, Error> {
@@ -254,7 +273,7 @@ final class DemoBackend: ArchiveBackend {
         allPhotos.value[family.id, default: []].append(Photo(
             id: id, caption: draft.caption, story: draft.story, personIDs: draft.personIDs,
             takenAt: draft.takenAt ?? (draft.record == nil ? file.takenAt : nil), place: draft.place,
-            record: draft.record, sound: draft.sound, addedAt: Date(), addedBy: account.id,
+            record: draft.record, sound: draft.sound, isHidden: draft.isHidden, addedAt: Date(), addedBy: account.id,
             bytes: file.data.count, originalPath: path
         ))
     }

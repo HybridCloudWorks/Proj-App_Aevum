@@ -86,6 +86,7 @@ async function seed() {
 
 const photo = (uid, changes = {}) => ({
   familyId,
+  hidden: false,
   createdBy: uid,
   uploadedBy: uid,
   title: "",

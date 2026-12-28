@@ -19,7 +19,11 @@ struct AevumApp: App {
         #if DEBUG
         let launch = DemoLaunch.current
         if launch.isUnitTest { return DemoBackend() }
-        if launch.isDemo { return DemoBackend(signedIn: !launch.startsSignedOut, sample: launch.showsSample) }
+        if launch.isDemo {
+            let backend = DemoBackend(signedIn: !launch.startsSignedOut, sample: launch.showsSample)
+            if launch.screen == "hidden" { backend.hideSomebody() }
+            return backend
+        }
         #endif
         #if WITHOUT_FIREBASE
         // Only project-without-firebase.yml sets this. See that file.

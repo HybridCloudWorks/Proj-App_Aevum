@@ -62,6 +62,9 @@ struct PersonEditor: View {
                         .lineLimit(4...14)
                 }
                 if case .existing = purpose { portraitSection }
+                if session.isOwner {
+                    HiddenSection(isHidden: $person.isHidden, footer: hidingFooter)
+                }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -76,6 +79,21 @@ struct PersonEditor: View {
         }
         .errorAlert(runner)
         .onAppear(perform: load)
+    }
+
+    private var hidingFooter: String {
+        let wasHidden = session.graph[person.id]?.isHidden ?? false
+        if person.isHidden, !wasHidden {
+            let count = session.itemsToHide(with: person).count
+            return "Nobody else sees them in the tree or finds them." + (count == 0 ? "" : count == 1
+                ? " 1 photo or record about them gets hidden too."
+                : " \(count) photos and records about them get hidden too.")
+                + " Look through stories and captions yourself: those may still mention them."
+        }
+        if !person.isHidden, wasHidden {
+            return "The family sees them again. Photos and records about them stay hidden, and you can show each one yourself."
+        }
+        return "Whoever owns the archive after you will see them too."
     }
 
     @ViewBuilder
@@ -138,6 +156,7 @@ struct PersonEditor: View {
                 edited.parentIDs = current.parentIDs
                 edited.spouseIDs = current.spouseIDs
                 edited.events = current.events
+                if edited.isHidden, !current.isHidden { return try await session.hide(edited) }
             }
             try await session.save(edited)
         case let .relative(relation, id):

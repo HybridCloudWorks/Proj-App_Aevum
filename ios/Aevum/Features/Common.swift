@@ -178,6 +178,27 @@ struct Portrait: View {
     }
 }
 
+/// Lets the owner keep something to themselves.
+struct HiddenSection: View {
+    @Binding var isHidden: Bool
+    var footer = "Whoever owns the archive after you will see it too."
+
+    var body: some View {
+        Section {
+            Toggle("Only I can see this", systemImage: "eye.slash", isOn: $isHidden)
+        } footer: {
+            Text(footer)
+        }
+    }
+}
+
+/// Says that relatives don't see this.
+struct HiddenBadge: View {
+    var body: some View {
+        Label("Only you can see this", systemImage: "eye.slash").font(.footnote).foregroundStyle(.secondary)
+    }
+}
+
 struct PersonRow: View {
     let person: Person
 
@@ -185,7 +206,10 @@ struct PersonRow: View {
         HStack(spacing: 12) {
             Portrait(person: person, size: 44)
             VStack(alignment: .leading, spacing: 2) {
-                Text(person.name)
+                HStack(spacing: 6) {
+                    Text(person.name)
+                    if person.isHidden { Image(systemName: "eye.slash").font(.footnote).foregroundStyle(.secondary).accessibilityLabel("Only you can see this") }
+                }
                 if let lifeSpan = person.lifeSpan {
                     Text(lifeSpan).font(.subheadline).foregroundStyle(.secondary)
                 }

@@ -1,4 +1,5 @@
-// Contract coverage target: docs/data-contract.md (v3.0.0)
+// Contract coverage target: docs/data-contract.md (v4.0.0)
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const {
   assertFails,
@@ -6,10 +7,15 @@ const {
   initializeTestEnvironment,
 } = require("@firebase/rules-unit-testing");
 const {
+  collection: collectionOf,
+  deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } = require("firebase/firestore");
 const { deleteObject, getBytes, ref, uploadBytes } = require("firebase/storage");
@@ -83,6 +89,7 @@ async function seed() {
     });
 
     await setDoc(doc(db, "media_items", "seeded-media"), {
+      hidden: false,
       familyId,
       createdBy: ownerId,
       uploadedBy: ownerId,
@@ -98,6 +105,7 @@ async function seed() {
     });
 
     await setDoc(doc(db, "media_items", "storage-media"), {
+      hidden: false,
       familyId,
       createdBy: ownerId,
       uploadedBy: ownerId,
@@ -151,6 +159,7 @@ async function main() {
     const viewerPerson = doc(viewer.firestore(), "family_members", "viewer-person");
     await assertFails(
       setDoc(viewerPerson, {
+        hidden: false,
         familyId,
         createdBy: viewerId,
         name: "Denied",
@@ -166,6 +175,7 @@ async function main() {
     const editorPerson = doc(editor.firestore(), "family_members", "editor-person");
     await assertSucceeds(
       setDoc(editorPerson, {
+        hidden: false,
         familyId,
         createdBy: editorId,
         name: "Allowed",
@@ -217,6 +227,7 @@ async function main() {
   await run("owner can create only an uploading media reservation", async () => {
     await assertSucceeds(
       reservePhoto(owner.firestore(), "reservation-ok", {
+        hidden: false,
         familyId,
         createdBy: ownerId,
         uploadedBy: ownerId,
@@ -236,6 +247,7 @@ async function main() {
 
     await assertFails(
       reservePhoto(owner.firestore(), "reservation-spoof", {
+        hidden: false,
         familyId,
         createdBy: ownerId,
         uploadedBy: ownerId,
@@ -330,6 +342,7 @@ async function main() {
         updatedAt: "fixture-updated",
       });
       await setDoc(doc(context.firestore(), "family_members", "family-b-person"), {
+        hidden: false,
         familyId: "family-b",
         createdBy: outsiderId,
         name: "Other Person",
@@ -343,6 +356,7 @@ async function main() {
     );
     await assertFails(
       setDoc(doc(owner.firestore(), "family_members", "family-b-write"), {
+        hidden: false,
         familyId: "family-b",
         createdBy: ownerId,
         name: "Cross-family write",
@@ -370,6 +384,7 @@ async function main() {
   await run("genealogical identity fields cannot be reassigned", async () => {
     await assertFails(
       updateDoc(doc(editor.firestore(), "family_members", "editor-person"), {
+        hidden: false,
         familyId: "family-b",
         updatedAt: "attempted-family-change",
       }),
@@ -401,6 +416,7 @@ async function main() {
   await run("media ownership fields cannot be reassigned", async () => {
     await assertFails(
       updateDoc(doc(owner.firestore(), "media_items", "seeded-media"), {
+        hidden: false,
         familyId: "family-b",
         updatedAt: "attempted-family-change",
       }),
@@ -417,6 +433,66 @@ async function main() {
         updatedAt: "attempted-creator-change",
       }),
     );
+  });
+
+  await run("what the owner hides is out of everybody else's reach", async () => {
+    for (const collection of ["family_members", "media_items"]) {
+      const at = (person, id) => doc(person.firestore(), collection, id);
+      const content = (uid, hidden) => ({
+        familyId, createdBy: uid, uploadedBy: uid, name: "Aunt", title: "Aunt", tags: [],
+        status: "processed", aiStatus: "completed", storage: {}, hidden, createdAt: "then", updatedAt: "then",
+      });
+      const list = (person, ...only) =>
+        getDocs(query(
+          collectionOf(person.firestore(), collection), where("familyId", "==", familyId), ...only,
+        ));
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), collection, "hidden"), content(ownerId, true));
+        await setDoc(doc(context.firestore(), collection, "shown"), content(editorId, false));
+        const { hidden, ...early } = content(editorId, false);
+        await setDoc(doc(context.firestore(), collection, "early"), early);
+      });
+
+      for (const relative of [editor, viewer]) {
+        await assertSucceeds(getDoc(at(relative, "shown")));
+        await assertFails(getDoc(at(relative, "hidden")));
+        await assertFails(getDoc(at(relative, "early")));
+        await assertFails(list(relative));
+        const found = await assertSucceeds(list(relative, where("hidden", "==", false)));
+        assert.ok(found.docs.some(({ id }) => id === "shown"));
+        assert.ok(!found.docs.some(({ id }) => id === "hidden" || id === "early"));
+      }
+      await assertFails(list(outsider, where("hidden", "==", false)));
+      const all = await assertSucceeds(list(owner));
+      assert.ok(all.docs.some(({ id }) => id === "hidden"));
+      assert.ok(all.docs.some(({ id }) => id === "early"));
+
+      // A relative neither hides anything nor touches what is hidden.
+      await assertFails(updateDoc(at(editor, "shown"), { hidden: true, updatedAt: "now" }));
+      await assertFails(updateDoc(at(editor, "hidden"), { hidden: false, updatedAt: "now" }));
+      await assertFails(updateDoc(at(editor, "hidden"), { title: "Seen", updatedAt: "now" }));
+      await assertFails(deleteDoc(at(editor, "hidden")));
+      await assertFails(updateDoc(at(owner, "shown"), { hidden: "yes", updatedAt: "now" }));
+
+      await assertSucceeds(updateDoc(at(editor, "shown"), { hidden: false, updatedAt: "now" }));
+      await assertSucceeds(updateDoc(at(owner, "early"), { hidden: false, updatedAt: "now" }));
+      await assertSucceeds(getDoc(at(viewer, "early")));
+      await assertSucceeds(updateDoc(at(owner, "shown"), { hidden: true, updatedAt: "now" }));
+      await assertFails(getDoc(at(editor, "shown")));
+      await assertSucceeds(updateDoc(at(owner, "shown"), { hidden: false, updatedAt: "now" }));
+      await assertSucceeds(getDoc(at(editor, "shown")));
+      for (const id of ["hidden", "shown", "early"]) await assertSucceeds(deleteDoc(at(owner, id)));
+    }
+
+    const person = (uid, hidden) => ({
+      familyId, createdBy: uid, name: "Aunt", hidden, createdAt: "now", updatedAt: "now",
+    });
+    const added = (by, id) => doc(by.firestore(), "family_members", id);
+    await assertFails(setDoc(added(editor, "kept-back"), person(editorId, true)));
+    const { hidden, ...unsaid } = person(editorId, false);
+    await assertFails(setDoc(added(editor, "unsaid"), unsaid));
+    await assertSucceeds(setDoc(added(owner, "kept-back"), person(ownerId, true)));
+    await assertSucceeds(deleteDoc(added(owner, "kept-back")));
   });
 
   await run("viewer cannot mutate family content", async () => {
@@ -541,9 +617,29 @@ async function main() {
     await assertFails(getBytes(ref(outsider.storage(), objectPath)));
   });
 
+  await run("a hidden file is refused to somebody who knows where it is", async () => {
+    const set = (changes) =>
+      testEnv.withSecurityRulesDisabled((context) =>
+        updateDoc(doc(context.firestore(), "media_items", "storage-media"), changes));
+    const original = "families/family-a/media/storage-media/original/photo.jpg";
+    const derived = "families/family-a/media/storage-media/derived/1/display.webp";
+    await testEnv.withSecurityRulesDisabled((context) =>
+      uploadBytes(ref(context.storage(), derived), new Uint8Array([1]), { contentType: "image/webp" }));
+    await assertSucceeds(getBytes(ref(viewer.storage(), derived)));
+    await set({ hidden: true });
+    for (const path of [original, derived]) {
+      await assertFails(getBytes(ref(viewer.storage(), path)));
+      await assertFails(getBytes(ref(editor.storage(), path)));
+      await assertSucceeds(getBytes(ref(owner.storage(), path)));
+    }
+    await set({ hidden: false });
+    await assertSucceeds(getBytes(ref(viewer.storage(), original)));
+  });
+
   await run("original upload rejects a mismatched family reservation", async () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await setDoc(doc(context.firestore(), "media_items", "family-b-storage"), {
+        hidden: false,
         familyId: "family-b",
         createdBy: ownerId,
         uploadedBy: ownerId,
@@ -571,6 +667,7 @@ async function main() {
     const attempt = async (mediaId, fileName, bytes, contentType) => {
       await testEnv.withSecurityRulesDisabled(async (context) => {
         await setDoc(doc(context.firestore(), "media_items", mediaId), {
+          hidden: false,
           familyId,
           createdBy: ownerId,
           uploadedBy: ownerId,

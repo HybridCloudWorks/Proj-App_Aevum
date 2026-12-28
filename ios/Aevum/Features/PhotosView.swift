@@ -123,6 +123,9 @@ private struct PhotoTile: View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay { StoredImage(path: photo.gridPath, maximumPixels: 600) }
+            .overlay(alignment: .bottomTrailing) {
+                if photo.isHidden { Image(systemName: "eye.slash.fill").font(.caption).foregroundStyle(.white).shadow(radius: 2).padding(6) }
+            }
             .clipped()
             .contentShape(.rect)
             .highlightsOnHover(cornerRadius: 0)
