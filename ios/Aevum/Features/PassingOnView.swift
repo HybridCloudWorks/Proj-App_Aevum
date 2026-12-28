@@ -4,7 +4,7 @@ import SwiftUI
 struct PassingOnSection: View {
     @Environment(FamilySession.self) private var session
     @State private var runner = ActionRunner()
-    @State private var isChoosing = Self.startsOpen
+    @State private var isChoosing = false
     @State private var isTakingOver = false
 
     var body: some View {
@@ -22,6 +22,8 @@ struct PassingOnSection: View {
                     Label("Pass it on", systemImage: "arrow.turn.up.forward")
                 }
             }
+            .sheet(isPresented: $isChoosing) { PassingOnView() }
+            .task { if Self.startsOpen { isChoosing = true } }
         } footer: {
             if let succession = session.succession, let heir = session.heir {
                 Text("If you don't open Aevum for \(succession.silence.title), \(heir.name) can ask for the archive.")
@@ -31,7 +33,6 @@ struct PassingOnSection: View {
                 Text("Choose who looks after the archive if you no longer can.")
             }
         }
-        .sheet(isPresented: $isChoosing) { PassingOnView() }
     }
 
     // MARK: The relative
@@ -41,23 +42,22 @@ struct PassingOnSection: View {
         return Section {
             if succession.canTakeOver() {
                 Button("Take over the archive") { isTakingOver = true }
+                    .confirmationDialog("Take over \(session.family.name)?", isPresented: $isTakingOver, titleVisibility: .visible) {
+                        Button("Take over") { Task { await runner.run { try await session.takeOver() } } }
+                    } message: {
+                        Text("You'll decide who can see it, and you'll see what \(owner) kept to themselves. \(owner) can still open and edit it.")
+                    }
             } else if succession.askedAt != nil {
                 Button("Take back my request") { Task { await runner.run { try await session.ask(for: false) } } }
             } else if succession.canAsk() {
                 Button("Ask for the archive") { Task { await runner.run { try await session.ask(for: true) } } }
             }
         } header: {
-            Text("Looking after the archive")
+            Text("Looking after the archive").errorAlert(runner)
         } footer: {
             Text(explanation(succession, owner))
         }
         .disabled(runner.isRunning)
-        .errorAlert(runner)
-        .confirmationDialog("Take over \(session.family.name)?", isPresented: $isTakingOver, titleVisibility: .visible) {
-            Button("Take over") { Task { await runner.run { try await session.takeOver() } } }
-        } message: {
-            Text("You'll decide who can see it, and you'll see what \(owner) kept to themselves. \(owner) can still open and edit it.")
-        }
     }
 
     private func explanation(_ succession: Succession, _ owner: String) -> String {
