@@ -30,6 +30,8 @@ struct HomeView: View {
     @Environment(FamilySession.self) private var session
     @Environment(\.horizontalSizeClass) private var width
     @State private var today = Date()
+    /// Large text needs a taller picture to stand on.
+    @ScaledMetric(relativeTo: .title2) private var textScale = 1.0
     @State private var picked: [PhotosPickerItem] = []
     @State private var isAddingPerson = false
 
@@ -78,7 +80,7 @@ struct HomeView: View {
             NavigationLink(value: ArchiveItem.photo(memory.photo.id)) {
                 Color.clear
                     .frame(maxWidth: .infinity)
-                    .frame(height: height)
+                    .frame(height: height * min(max(textScale, 1), 1.6))
                     .overlay { StoredImage(path: memory.photo.screenPath, maximumPixels: 1600) }
                     .overlay(alignment: .bottom) { words(about: memory) }
                     .clipShape(.rect(cornerRadius: 24))
@@ -117,6 +119,7 @@ struct HomeView: View {
             }
         }
         .foregroundStyle(.white)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
         .padding(.top, 60)
