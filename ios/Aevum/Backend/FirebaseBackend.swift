@@ -780,6 +780,10 @@ final class FirebaseBackend: ArchiveBackend {
     private nonisolated static func translate(_ error: Error) -> AevumError {
         if let error = error as? AevumError { return error }
         let error = error as NSError
+        #if DEBUG
+        // What the person reads leaves out which rule refused and why.
+        print("Firebase said: \(error.domain) \(error.code) \(error.localizedDescription)")
+        #endif
         switch error.domain {
         case FirestoreErrorDomain:
             switch FirestoreErrorCode.Code(rawValue: error.code) {
