@@ -30,6 +30,7 @@ final class AppModel {
             endSession()
             guard let account else {
                 images.forgetEverything()
+                SilenceReminder.forgetEverything()
                 phase = .signedOut
                 continue
             }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// The signed-in person. Never the same thing as somebody in the family tree.
-struct Account: Hashable, Sendable {
+struct Account: Identifiable, Hashable, Sendable {
     let id: String
     var displayName: String
 }

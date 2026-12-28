@@ -47,6 +47,15 @@ protocol ArchiveBackend: AnyObject {
     /// recorded that it pays for this family. Handing it over twice does no harm.
     func claim(_ signedTransaction: String, for family: Family, by account: Account) async throws
 
+    // Passing the archive on after a long silence
+    /// Only the owner and the relative they chose get an answer.
+    func succession(of family: Family) -> AsyncThrowingStream<Succession?, Error>
+    /// Also says that the owner is here now, which ends any request.
+    func passOn(_ family: Family, to heir: Account.ID, after silence: Succession.Silence) async throws
+    func stopPassingOn(_ family: Family) async throws
+    func ask(for family: Family, _ wants: Bool) async throws
+    func takeOver(_ family: Family, by account: Account) async throws
+
     // The tree
     /// The server refuses a relative who asks for everything, hidden people included.
     func people(in family: Family, for account: Account) -> AsyncThrowingStream<[Person], Error>

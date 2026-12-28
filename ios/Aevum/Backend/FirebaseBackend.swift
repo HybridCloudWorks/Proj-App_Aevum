@@ -214,6 +214,7 @@ final class FirebaseBackend: ArchiveBackend {
             "createdAt": FieldValue.serverTimestamp(),
             "updatedAt": FieldValue.serverTimestamp(),
         ], forDocument: collaborator(account.id, in: family))
+        batch.deleteDocument(successor(of: family))
         try await commit(batch, waitForServer: true)
     }
 
@@ -256,11 +257,91 @@ final class FirebaseBackend: ArchiveBackend {
         ], forDocument: document(family))
         collaborators.documents.forEach { batch.deleteDocument($0.reference) }
         batch.deleteDocument(entitlement(of: family))
+        batch.deleteDocument(successor(of: family))
         try await commit(batch, waitForServer: true)
         // The rules only let go of a count that is back at zero. Should one ever be
         // left over, it holds a number and no more, so it stops nobody's deletion.
         try? await usage(of: family).delete()
         try await document(family).delete()
+    }
+
+    // MARK: - Passing it on
+
+    private func successor(of family: Family) -> DocumentReference {
+        store.collection("family_successions").document(family.id)
+    }
+
+    func succession(of family: Family) -> AsyncThrowingStream<Succession?, Error> {
+        let reference = successor(of: family)
+        return AsyncThrowingStream { continuation in
+            let listener = reference.addSnapshotListener { snapshot, error in
+                if let error {
+                    continuation.finish(throwing: Self.translate(error))
+                } else if let snapshot {
+                    continuation.yield(Self.succession(snapshot))
+                }
+            }
+            continuation.onTermination = { _ in listener.remove() }
+        }
+    }
+
+    private nonisolated static func succession(_ snapshot: DocumentSnapshot) -> Succession? {
+        guard
+            let data = snapshot.data(with: .estimate),
+            let heirID = data["heirId"] as? String,
+            let silence = (data["silenceDays"] as? Int).flatMap(Succession.Silence.init(rawValue:)),
+            let lastSeen = data["lastSeenAt"] as? Timestamp
+        else { return nil }
+        return Succession(
+            heirID: heirID, silence: silence, lastSeen: lastSeen.dateValue(),
+            askedAt: (data["askedAt"] as? Timestamp)?.dateValue()
+        )
+    }
+
+    func passOn(_ family: Family, to heir: Account.ID, after silence: Succession.Silence) async throws {
+        let batch = store.batch()
+        batch.setData([
+            "heirId": heir,
+            "silenceDays": silence.rawValue,
+            "lastSeenAt": FieldValue.serverTimestamp(),
+            "askedAt": NSNull(),
+        ], forDocument: successor(of: family))
+        try await commit(batch, waitForServer: true)
+    }
+
+    func stopPassingOn(_ family: Family) async throws {
+        let batch = store.batch()
+        batch.deleteDocument(successor(of: family))
+        try await commit(batch, waitForServer: true)
+    }
+
+    func ask(for family: Family, _ wants: Bool) async throws {
+        let batch = store.batch()
+        batch.updateData(
+            ["askedAt": wants ? FieldValue.serverTimestamp() : NSNull()], forDocument: successor(of: family)
+        )
+        try await commit(batch, waitForServer: true)
+    }
+
+    func takeOver(_ family: Family, by account: Account) async throws {
+        let batch = store.batch()
+        batch.updateData([
+            "ownerId": account.id,
+            "ownerName": account.displayName,
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], forDocument: document(family))
+        batch.deleteDocument(collaborator(account.id, in: family))
+        batch.setData([
+            "userId": family.ownerID,
+            "displayName": family.ownerName,
+            "role": Role.editor.rawValue,
+            "status": "active",
+            "invitedBy": account.id,
+            "createdAt": FieldValue.serverTimestamp(),
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], forDocument: collaborator(family.ownerID, in: family))
+        batch.deleteDocument(successor(of: family))
+        try await commit(batch, waitForServer: true)
     }
 
     // MARK: - Invitations

@@ -33,6 +33,7 @@ struct ArchiveView: View {
     @State private var screen = Self.firstScreen
     @State private var purchases: Purchases
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(ArchiveLock.self) private var lock
 
     init(session: FamilySession) {
         self.session = session
@@ -60,9 +61,13 @@ struct ArchiveView: View {
         .environment(session)
         .environment(purchases)
         .task { await purchases.run() }
+        // Whoever only holds the phone doesn't count as the owner being here.
+        .task(id: lock.coversArchive) { if !lock.coversArchive { await session.ownerIsHere() } }
         // Something may have been bought, or paid again, while the app was away.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await purchases.refresh() } }
+            guard phase == .active else { return }
+            Task { await purchases.refresh() }
+            if !lock.coversArchive { Task { await session.ownerIsHere() } }
         }
     }
 
@@ -72,7 +77,7 @@ struct ArchiveView: View {
         case "photos", "photo", "faces", "records": return .photos
         case "search": return .search
         case "tree", "person", "hidden", "map": return .tree
-        case "sharing", "export": return .sharing
+        case "sharing", "export", "passing-on": return .sharing
         default: break
         }
         #endif
