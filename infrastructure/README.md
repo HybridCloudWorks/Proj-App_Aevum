@@ -11,6 +11,7 @@ Authentication, Firestore and the media bucket belong to the Firebase project an
 | :-- | :-- | :-- |
 | `preservation-processor` | an original photo arrives | Checks it, makes a display copy and a thumbnail, and copies the original to the archive bucket |
 | `media-cleanup` | an original photo is deleted | Removes its copies and every archived version |
+| `media-record-cleanup` | a photo's record is deleted | Removes every file of that photo, so its space is really free |
 | `record-purchase` | the app hands in a purchase | Checks Apple's signature and records which family it pays for |
 | `app-store-notification` | Apple reports a renewal, refund or end | Updates that record. The only function with a public address, and it acts only on what Apple signed |
 
