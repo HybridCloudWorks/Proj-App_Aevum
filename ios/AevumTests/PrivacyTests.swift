@@ -29,7 +29,9 @@ final class PrivacyTests: XCTestCase {
         XCTAssertEqual(relative.items.count, owner.items.count - goes.count)
         XCTAssertEqual(owner.hiddenCount, goes.count + 1)
         XCTAssertTrue(try XCTUnwrap(owner.graph["arthur"]).isHidden)
-        XCTAssertTrue(ArchiveSearch("Arthur").results(in: relative.graph, relative.photos, relative.records, relative.stories).people.isEmpty)
+        // Ines still has "Married Arthur" on her page, because that is her life and the family's words.
+        let found = ArchiveSearch("Arthur").results(in: relative.graph, relative.photos, relative.records, relative.stories)
+        XCTAssertEqual(found.people.map(\.id), ["ines"])
         // Everybody related to them is still there.
         XCTAssertEqual(relative.people.count, owner.people.count - 1)
     }
