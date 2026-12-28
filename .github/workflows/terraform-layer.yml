@@ -1,0 +1,128 @@
+name: Terraform layer
+
+# One Terraform folder: plan it, wait for an approval, apply exactly that plan.
+# deploy-backend.yml calls this for each folder.
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: What the folder holds, for people
+        required: true
+        type: string
+      folder:
+        required: true
+        type: string
+      prefix:
+        description: Where its state is in the state bucket
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+  TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
+  TF_VAR_firebase_storage_bucket: ${{ vars.FIREBASE_STORAGE_BUCKET }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.folder }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: projects/${{ vars.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/aevum-plan/providers/github
+          service_account: aevum-plan@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.16.0"
+          terraform_wrapper: false
+      - name: Start Terraform
+        env:
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          PREFIX: ${{ inputs.prefix }}
+        run: terraform init -lockfile=readonly -backend-config="bucket=$BUCKET" -backend-config="prefix=$PREFIX"
+      # This identity can read the state but not lock it. The approved plan is
+      # refused later if the state has changed in between.
+      - name: Plan
+        id: plan
+        env:
+          NAME: ${{ inputs.name }}
+        run: |
+          code=0
+          terraform plan -lock=false -out=tfplan -detailed-exitcode || code=$?
+          case "$code" in
+            0) echo "changes=false" >> "$GITHUB_OUTPUT" ;;
+            2) echo "changes=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$code" ;;
+          esac
+          {
+            echo "## $NAME"
+            echo
+            terraform show -json tfplan | jq --raw-output '
+              [.resource_changes[]?.change.actions] as $all
+              | ($all | map(select(index("delete"))) | length) as $gone
+              | "Create \($all | map(select(. == ["create"])) | length), change \($all | map(select(. == ["update"])) | length), delete or replace \($gone)."
+              + (if $gone > 0 then "\n\n**Something is deleted or replaced. Read the plan before you approve it.**" else "" end)'
+            echo
+            echo '```'
+            terraform show -no-color tfplan
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      # The plan names the zip files of the functions, so they travel with it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ steps.plan.outputs.changes == 'true' }}
+        with:
+          name: plan-${{ inputs.name }}
+          path: |
+            ${{ inputs.folder }}/tfplan
+            ${{ inputs.folder }}/*.zip
+          retention-days: 1
+          overwrite: true
+
+  apply:
+    name: Apply
+    needs: plan
+    if: ${{ needs.plan.outputs.changes == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # GitHub waits here until somebody approves.
+    environment: production
+    defaults:
+      run:
+        working-directory: ${{ inputs.folder }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: plan-${{ inputs.name }}
+          path: ${{ inputs.folder }}
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: projects/${{ vars.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/aevum-deploy/providers/github
+          service_account: aevum-deploy@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.16.0"
+          terraform_wrapper: false
+      - name: Start Terraform
+        env:
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          PREFIX: ${{ inputs.prefix }}
+        run: terraform init -lockfile=readonly -backend-config="bucket=$BUCKET" -backend-config="prefix=$PREFIX"
+      - name: Apply the approved plan
+        run: terraform apply tfplan

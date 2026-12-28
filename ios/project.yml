@@ -39,6 +39,9 @@ targets:
         "ASSETCATALOG_COMPILER_APPICON_NAME[sdk=xr*]": AppIconVision
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_ENTITLEMENTS: Aevum/Support/Aevum.entitlements
+        # Empty except in a release, where testflight.yml names the profile. It is
+        # set here because only the app takes one, not the packages.
+        PROVISIONING_PROFILE_SPECIFIER: $(AEVUM_PROFILE)
     dependencies:
       - package: Firebase
         product: FirebaseCore

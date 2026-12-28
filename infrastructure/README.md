@@ -12,5 +12,6 @@ Authentication, Firestore and the media bucket belong to the Firebase project an
 | `preservation-processor` | an original photo arrives | Checks it, makes a display copy and a thumbnail, and copies the original to the archive bucket |
 | `media-cleanup` | an original photo is deleted | Removes its copies and every archived version |
 
-CI checks both folders and never applies them. How to keep state, review a plan and apply it is in
-[Terraform state](../docs/infrastructure/terraform-state.md).
+Pull requests check both folders and never apply them. [Deploy the backend](../.github/workflows/deploy-backend.yml)
+applies them after an approval. Set it up with [the release guide](../docs/release/releasing.md). The rules for
+state and plans are in [Terraform state](../docs/infrastructure/terraform-state.md).

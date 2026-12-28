@@ -85,10 +85,5 @@ mini run covers the same wide layout at a similar size.
 
 ## Before a real phone can use it
 
-1. In the Firebase console for the project: turn on **Sign in with Apple** under Authentication, and
-   give it the Apple key it asks for. Without the key, deleting an account can't revoke Apple's token.
-2. Deploy the rules and indexes in this repository. Older rules refuse invitations.
-3. Apply the Terraform in `infrastructure/computeless`, which adds `media-cleanup`. Without it, a
-   deleted photo's smaller copies and archived copy stay in storage.
-4. In the Apple developer account: register the bundle ID `app.aevum.aevumNative` with Sign in with
-   Apple and App Attest.
+The first-time setup, the backend deployment and TestFlight are in
+[docs/release/releasing.md](../docs/release/releasing.md).
