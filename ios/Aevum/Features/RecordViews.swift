@@ -279,6 +279,23 @@ struct RecordEditor: View {
     }
 }
 
+private extension View {
+    /// Apple's own viewer, which zooms in and shares.
+    @ViewBuilder
+    func looksCloser(at file: Binding<URL?>) -> some View {
+        #if os(visionOS)
+        // A window of its own there.
+        onChange(of: file.wrappedValue) { _, url in
+            guard let url else { return }
+            _ = PreviewApplication.open(urls: [url])
+            file.wrappedValue = nil
+        }
+        #else
+        quickLookPreview(file)
+        #endif
+    }
+}
+
 /// One document: its pages, and what is known about it.
 struct RecordView: View {
     let recordID: FamilyRecord.ID
@@ -323,7 +340,7 @@ struct RecordView: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
-        .quickLookPreview($opened)
+        .looksCloser(at: $opened)
         .toolbar {
             if session.canEdit {
                 ToolbarItemGroup(placement: .primaryAction) {
