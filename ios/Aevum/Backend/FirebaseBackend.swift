@@ -552,6 +552,9 @@ final class FirebaseBackend: ArchiveBackend {
             "title": photo.caption,
             "description": photo.story,
             "memberIds": photo.personIDs,
+            "faces": photo.faces.map { face in
+                ["personId": face.personID, "x": face.x, "y": face.y, "width": face.width, "height": face.height] as [String: Any]
+            },
             "date": Self.orNull(photo.takenAt.map { Timestamp(date: $0) }),
             "place": Self.orNull(Self.fields(of: photo.place)),
             "updatedAt": FieldValue.serverTimestamp(),
@@ -699,6 +702,14 @@ final class FirebaseBackend: ArchiveBackend {
             caption: data["title"] as? String ?? "",
             story: data["description"] as? String ?? "",
             personIDs: data["memberIds"] as? [String] ?? [],
+            faces: (data["faces"] as? [[String: Any]] ?? []).compactMap { face in
+                guard
+                    let personID = face["personId"] as? String,
+                    let x = face["x"] as? Double, let y = face["y"] as? Double,
+                    let width = face["width"] as? Double, let height = face["height"] as? Double
+                else { return nil }
+                return FaceTag(personID: personID, area: CGRect(x: x, y: y, width: width, height: height))
+            },
             takenAt: (data["date"] as? Timestamp)?.dateValue(),
             place: place(data["place"]),
             addedAt: (data["createdAt"] as? Timestamp)?.dateValue() ?? Date(),

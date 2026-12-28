@@ -92,6 +92,8 @@ struct StoredImage: View {
     let path: String?
     let maximumPixels: Int
     var contentMode: ContentMode = .fill
+    /// Shows only this face, given as parts of the picture.
+    var face: CGRect?
 
     @Environment(ImageStore.self) private var images
     @State private var picture: UIImage?
@@ -110,7 +112,7 @@ struct StoredImage: View {
                 }
             }
         }
-        .task(id: path) {
+        .task(id: [path, face.map { "\($0)" }]) {
             picture = nil
             failed = false
             guard let path else {
@@ -118,11 +120,24 @@ struct StoredImage: View {
                 return
             }
             do {
-                picture = try await images.image(at: path, maximumPixels: maximumPixels)
+                let whole = try await images.image(at: path, maximumPixels: maximumPixels)
+                picture = face.flatMap { whole.portrait(of: $0) } ?? whole
             } catch {
                 failed = !Task.isCancelled
             }
         }
+    }
+}
+
+private extension UIImage {
+    func portrait(of face: CGRect) -> UIImage? {
+        guard let cgImage, face.width > 0, face.height > 0 else { return nil }
+        let picture = CGSize(width: cgImage.width, height: cgImage.height)
+        let pixels = CGRect(
+            x: face.minX * picture.width, y: face.minY * picture.height,
+            width: face.width * picture.width, height: face.height * picture.height
+        )
+        return cgImage.cropping(to: pixels.portraitCrop(in: picture).integral).map { UIImage(cgImage: $0) }
     }
 }
 
@@ -136,7 +151,14 @@ struct Portrait: View {
     var body: some View {
         Group {
             if let photo = session.portrait(of: person) {
-                StoredImage(path: photo.gridPath, maximumPixels: Int(size * 3))
+                if let face = photo.faces.first(where: { $0.personID == person.id })?.area, face.width > 0 {
+                    // Enough of the picture for the face alone to be sharp.
+                    StoredImage(
+                        path: photo.screenPath, maximumPixels: min(max(Int(size * 1.6 / face.width), 600), 2000), face: face
+                    )
+                } else {
+                    StoredImage(path: photo.gridPath, maximumPixels: Int(size * 3))
+                }
             } else {
                 ZStack {
                     Rectangle().fill(.initialsBackground)

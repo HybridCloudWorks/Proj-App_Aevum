@@ -95,6 +95,7 @@ struct Photo: Identifiable, Hashable, Sendable {
     var caption = ""
     var story = ""
     var personIDs: [String] = []
+    var faces: [FaceTag] = []
     var takenAt: Date?
     var place: Place?
     var addedAt: Date

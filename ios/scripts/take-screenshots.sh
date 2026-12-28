@@ -51,6 +51,7 @@ every_screen() {
   shoot "7-sharing$ending" -demo-screen sharing
   shoot "11-export$ending" -demo-screen export
   shoot "16-map$ending" -demo-screen map
+  shoot "17-faces$ending" -demo-screen faces
   shoot "14-search$ending" -demo-screen search
 }
 

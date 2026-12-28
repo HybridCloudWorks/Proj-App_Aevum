@@ -228,7 +228,7 @@ final class DemoBackend: ArchiveBackend {
         current.removeAll { $0.id == person.id }
         allPeople.value[family.id] = current
         for var photo in photos {
-            photo.personIDs.removeAll { $0 == person.id }
+            photo.untag(person.id)
             try await update(photo)
         }
     }
@@ -379,6 +379,10 @@ final class DemoBackend: ArchiveBackend {
                 id: id,
                 caption: sample.caption,
                 personIDs: sample.people,
+                faces: index == 4 ? [
+                    FaceTag(personID: "clara", area: CGRect(x: 0.2, y: 0.3, width: 0.16, height: 0.2)),
+                    FaceTag(personID: "david", area: CGRect(x: 0.6, y: 0.25, width: 0.16, height: 0.2)),
+                ] : [],
                 takenAt: Calendar.current.date(from: DateComponents(year: sample.year, month: sample.month, day: 12)),
                 place: [0: whitby, 1: cadiz, 3: hull][index],
                 addedAt: Date(timeIntervalSinceNow: Double(-index) * 3600),
