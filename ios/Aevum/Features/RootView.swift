@@ -31,6 +31,12 @@ struct ArchiveView: View {
 
     let session: FamilySession
     @State private var screen = Self.firstScreen
+    @State private var purchases: Purchases
+
+    init(session: FamilySession) {
+        self.session = session
+        _purchases = State(initialValue: Purchases(session: session))
+    }
 
     var body: some View {
         TabView(selection: $screen) {
@@ -45,6 +51,8 @@ struct ArchiveView: View {
             }
         }
         .environment(session)
+        .environment(purchases)
+        .task { await purchases.run() }
     }
 
     private static var firstScreen: Screen {

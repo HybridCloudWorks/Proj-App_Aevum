@@ -81,6 +81,35 @@ file on the clipboard in base64:
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\to\file")) | Set-Clipboard
 ```
 
+### 5. The family plan
+
+Leave this until you want to sell. Until then the app shows nothing about a plan.
+
+1. **App Store Connect, Business:** accept the Paid Apps agreement and add your bank and tax details. Join the
+   Small Business Program, which lowers Apple's share from 30% to 15%.
+2. **Your app, Subscriptions:** make one group, "Family plan", with two subscriptions at the same level:
+   `app.aevum.family.yearly` (one year) and `app.aevum.family.monthly` (one month). Set your prices.
+   - Leave **Family Sharing** off. One payment is for one archive, and the server refuses shared purchases.
+   - Turn **Group Purchases** off. It sells a seat to each relative, and here relatives join free.
+   - Turn on the **billing grace period**, so a failed card doesn't end a plan the same day.
+3. **App Privacy:** give the address of your privacy policy, and add Purchase History to what the app collects.
+   Apple requires the policy, and the store screen links to it.
+4. In GitHub, add the repository variable `APP_APPLE_ID`: the number under **App Information, Apple ID**. Then deploy
+   the backend. Without it the server accepts test purchases only.
+5. In Cloud Shell, get the address that Apple calls:
+
+   ```sh
+   gcloud functions describe app-store-notification --region=us-central1 --format='value(url)'
+   ```
+
+   Put it under **App Information, App Store Server Notifications**, for production and for sandbox, version 2.
+
+Purchases in TestFlight are free for the tester, and the server accepts them. Buy the plan there before you
+submit the app: a submission needs both subscriptions attached to it.
+
+If the deployment stops at `app_store_notification_public`, your Google organization forbids public addresses
+(the policy "Domain restricted sharing"). Apple can't sign in to Google, so that one function needs an exception.
+
 ## Deploy the backend
 
 1. **Actions, Deploy the backend, Run workflow.**

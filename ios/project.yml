@@ -58,6 +58,12 @@ targets:
     supportedDestinations: [iOS, visionOS]
     sources:
       - path: AevumTests
+        excludes:
+          - Aevum.storekit
+      # Xcode's own test store. Its prices are examples: the real ones are in App
+      # Store Connect.
+      - path: AevumTests/Aevum.storekit
+        buildPhase: resources
     dependencies:
       - target: Aevum
     settings:

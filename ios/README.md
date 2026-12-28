@@ -14,8 +14,9 @@ relatives its owner invites. The server is the Firebase project described in
   10 MB; larger files and other formats are converted to JPEG
 - Roles: the owner, relatives who can add and edit, and relatives who can look
 - Handing the archive to another relative
+- A family plan, paid through the App Store: one person pays and everybody in the family has it
 
-Not here yet: payment and storage limits, exporting a whole archive, videos, uploads that continue in
+Not here yet: what the plan unlocks (storage limits come next), exporting a whole archive, videos, uploads that continue in
 the background, and AI descriptions.
 
 ## Devices
@@ -60,11 +61,25 @@ family that lives in memory.
 | :-- | :-- |
 | `Aevum/Domain` | People, photos, invitations, the family graph and the tree drawing. No Google and no screens |
 | `Aevum/Backend` | `ArchiveBackend`, the one protocol the app talks to, with a Firebase and an in-memory version |
-| `Aevum/App` | Who is signed in, the open family, and the photo cache |
+| `Aevum/App` | Who is signed in, the open family, purchases, and the photo cache |
 | `Aevum/Features` | Screens |
 
 Firebase is imported in `FirebaseBackend.swift` and nowhere else. The app has no analytics, crash
 reporting or advertising code.
+
+## The family plan
+
+Apple takes the payment and signs a receipt. `Purchases.swift` hands that receipt to the server, which checks
+the signature and records which family it pays for
+([`family-plans`](../infrastructure/src/functions/family-plans/main.py)). The app never decides by itself that
+somebody has paid, and a purchase stays open with Apple until the server has it, so a lost connection loses
+nothing.
+
+The Sharing screen shows the plan once it is for sale in App Store Connect, and nothing about it before.
+
+`AevumTests/Aevum.storekit` is Xcode's local test store. Its prices are examples. To try buying in Xcode, choose
+it under Edit Scheme, Run, Options, StoreKit Configuration, and add `-demo` to the launch arguments: the real
+server refuses purchases that Apple didn't sign.
 
 ## Tests
 
@@ -72,6 +87,8 @@ reporting or advertising code.
 
 - unit tests and screenshots of each screen on an iPhone, an iPhone Duo, two sizes of iPad and an Apple
   Vision Pro simulator
+- `PurchaseTests`: buying, a lost connection, moving and ending a plan with the real StoreKit, against
+  Xcode's local test store. Nobody is charged
 - `EmulatorJourneyTests`, on iPhone: the real Firebase code against the real security rules
   in Google's emulators, with two people sharing one archive
 

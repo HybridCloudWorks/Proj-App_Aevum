@@ -21,9 +21,11 @@ final class FamilySession {
     private(set) var photos: [Photo] = []
     private(set) var collaborators: [Member] = []
     private(set) var invitations: [Invitation] = []
+    private(set) var plan: FamilyPlan?
     private(set) var uploads: [Upload] = []
     private(set) var hasLoadedPeople = false
     private(set) var hasLoadedPhotos = false
+    private(set) var hasLoadedPlan = false
     /// Set when a live update stops, so the screen can say it may be out of date.
     private(set) var problem: AevumError?
 
@@ -45,6 +47,8 @@ final class FamilySession {
 
     var canEdit: Bool { role.canEdit }
     var isOwner: Bool { role == .owner }
+    /// Pays for the family right now.
+    var isPayer: Bool { plan.map { $0.payerID == account.id && $0.isActive() } ?? false }
 
     /// The owner first, then everybody else by name.
     var members: [Member] {
@@ -73,6 +77,10 @@ final class FamilySession {
             watch({ $0.members(of: $1) }) { session, members in
                 session.collaborators = members
                 session.watchInvitationsIfOwner()
+            },
+            watch({ $0.plan(of: $1) }) { session, plan in
+                session.plan = plan
+                session.hasLoadedPlan = true
             },
         ]
         watchInvitationsIfOwner()

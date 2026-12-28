@@ -63,6 +63,36 @@ jobs:
         working-directory: infrastructure/src/functions/media-cleanup
         run: python -m unittest discover -s tests -v
 
+  # Apple's part is played by certificates made for the test, and the database is
+  # Google's emulator. No purchase and no real project is involved.
+  plans:
+    name: Family Plans
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infrastructure/src/functions/family-plans
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: infrastructure/src/functions/family-plans/requirements.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install the function's dependencies
+        run: pip install --requirement requirements.txt
+      - name: Install the Firestore emulator
+        run: npm install --global firebase-tools@15.28.2
+      - name: Test who has paid for what
+        run: firebase emulators:exec --only firestore --project demo-aevum "python -m unittest discover -s tests -v"
+
   terraform:
     name: Terraform
     runs-on: ubuntu-latest

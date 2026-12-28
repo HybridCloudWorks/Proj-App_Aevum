@@ -14,10 +14,13 @@ final class DemoBackend: ArchiveBackend {
     private(set) var openInvitations = Broadcast<[Invitation]>([])
     private(set) var allPeople = Broadcast<[String: [Person]]>([:])
     private(set) var allPhotos = Broadcast<[String: [Photo]]>([:])
+    private(set) var plans = Broadcast<[String: FamilyPlan]>([:])
     private var files: [String: Data] = [:]
 
     /// When set, the next call that writes throws it.
     var nextFailure: AevumError?
+    /// No purchase reaches the server while this is true.
+    var failsEveryClaim = false
 
     init(signedIn: Bool = false, sample: Bool = false) {
         let me = Account(id: "demo-user", displayName: "Elena Marsh")
@@ -63,6 +66,7 @@ final class DemoBackend: ArchiveBackend {
                 allPeople.value[family.id] = nil
                 allPhotos.value[family.id] = nil
                 memberRoles.value[family.id] = nil
+                plans.value[family.id] = nil
             } else {
                 try await leave(family, as: me)
             }
@@ -161,6 +165,33 @@ final class DemoBackend: ArchiveBackend {
         if let family = allFamilies.value.first(where: { $0.id == invitation.familyID }) {
             change(family) { $0.memberIDs.append(account.id) }
         }
+    }
+
+    // MARK: The family plan
+
+    func plan(of family: Family) -> AsyncThrowingStream<FamilyPlan?, Error> {
+        stream(plans) { $0[family.id] }
+    }
+
+    /// What Apple signs is plain JSON between two dots. The real server checks the
+    /// signature too, which nothing in memory could.
+    private struct SignedPurchase: Decodable {
+        let expiresDate: Double
+    }
+
+    func claim(_ signedTransaction: String, for family: Family, by account: Account) async throws {
+        if failsEveryClaim { throw AevumError.offline }
+        let parts = signedTransaction.split(separator: ".")
+        guard parts.count == 3 else { throw AevumError.purchaseRefused }
+        var body = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        body += String(repeating: "=", count: (4 - body.count % 4) % 4)
+        guard
+            let data = Data(base64Encoded: body),
+            let purchase = try? JSONDecoder().decode(SignedPurchase.self, from: data)
+        else { throw AevumError.purchaseRefused }
+        plans.value[family.id] = FamilyPlan(
+            expiresAt: Date(timeIntervalSince1970: purchase.expiresDate / 1000), renews: true, payerID: account.id
+        )
     }
 
     // MARK: People
@@ -312,6 +343,9 @@ final class DemoBackend: ArchiveBackend {
             ))
         }
         allPhotos.value = [family.id: photos]
+        plans.value = [family.id: FamilyPlan(
+            expiresAt: Date(timeIntervalSinceNow: 200 * 24 * 60 * 60), renews: true, payerID: owner.id
+        )]
         openInvitations.value = [Invitation(
             code: InvitationCode(rawValue: "7KQ2M9XWT4HB6RNP")!, familyID: family.id, familyName: family.name,
             role: .viewer, createdBy: owner.id, expiresAt: Date(timeIntervalSinceNow: 5 * 24 * 60 * 60)

@@ -74,6 +74,51 @@ final class EmulatorJourneyTests: XCTestCase {
         }
     }
 
+    /// Plays the server: answers the purchases that the app hands in. The word
+    /// "owner" gets past the rules in Google's emulator, and only there.
+    private func answerNextClaim(_ status: String, reason: String? = nil, plan family: Family? = nil) async throws {
+        let documents = "http://127.0.0.1:8080/v1/projects/demo-aevum/databases/(default)/documents"
+        func ask(_ method: String, _ path: String, _ fields: [String: Any]? = nil) async throws -> [String: Any] {
+            var request = URLRequest(url: try XCTUnwrap(URL(string: "\(documents)/\(path)")))
+            request.httpMethod = method
+            request.setValue("Bearer owner", forHTTPHeaderField: "Authorization")
+            if let fields {
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try JSONSerialization.data(withJSONObject: ["fields": fields])
+            }
+            let (data, response) = try await URLSession.shared.data(for: request)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, String(decoding: data, as: UTF8.self))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+
+        for _ in 0..<100 {
+            let claims = try await ask("GET", "purchase_claims")["documents"] as? [[String: Any]] ?? []
+            guard let name = claims.first?["name"] as? String, let id = name.split(separator: "/").last else {
+                try await Task.sleep(for: .milliseconds(100))
+                continue
+            }
+            let given = claims.first?["fields"] as? [String: [String: Any]] ?? [:]
+            XCTAssertEqual(given["signedTransaction"]?["stringValue"] as? String, "signed.by.apple")
+            if let family {
+                _ = try await ask("PATCH", "family_entitlements/\(family.id)", [
+                    "plan": ["stringValue": "family"],
+                    "payerId": given["payerId"] ?? [:],
+                    "renews": ["booleanValue": true],
+                    "expiresAt": ["timestampValue": "2099-01-01T00:00:00Z"],
+                ])
+            }
+            var fields: [String: Any] = ["status": ["stringValue": status]]
+            var mask = "updateMask.fieldPaths=status"
+            if let reason {
+                fields["reason"] = ["stringValue": reason]
+                mask += "&updateMask.fieldPaths=reason"
+            }
+            _ = try await ask("PATCH", "purchase_claims/\(id)?\(mask)", fields)
+            return
+        }
+        XCTFail("No purchase was handed in")
+    }
+
     func testTwoPeopleShareAnArchive() async throws {
         let backend = try backend()
 
@@ -112,6 +157,21 @@ final class EmulatorJourneyTests: XCTestCase {
         let open = try await first("open invitations", in: backend.invitations(to: family)) { $0.count == 1 }
         XCTAssertEqual(open.first?.code, invitation.code)
 
+        // Elena pays. The app only hands the purchase over, and the server decides.
+        let before = try await first("no plan yet", in: backend.plan(of: family))
+        XCTAssertNil(before)
+        async let refusal: Void = answerNextClaim("refused", reason: "other_family")
+        await assertRefused(.planUsedElsewhere, "a plan that pays for another archive") {
+            try await backend.claim("signed.by.apple", for: family, by: elena)
+        }
+        try await refusal
+        async let approval: Void = answerNextClaim("recorded", plan: family)
+        try await backend.claim("signed.by.apple", for: family, by: elena)
+        try await approval
+        let plan = try await first("the plan", in: backend.plan(of: family)) { $0 != nil }
+        XCTAssertEqual(plan?.payerID, elena.id)
+        XCTAssertEqual(plan?.isActive(), true)
+
         // Theo cannot see anything until he uses the code, and then only look.
         let theo = try await signIn("theo", to: backend)
         await assertRefused(.notAllowed, "reading a stranger's tree") {
@@ -119,6 +179,12 @@ final class EmulatorJourneyTests: XCTestCase {
         }
         await assertRefused(.notAllowed, "opening a stranger's photo") {
             _ = try await backend.imageData(at: photo.originalPath!)
+        }
+        await assertRefused(.notAllowed, "seeing what a stranger pays for") {
+            for try await _ in backend.plan(of: family) { return }
+        }
+        await assertRefused(.notAllowed, "paying for a stranger's family") {
+            try await backend.claim("signed.by.apple", for: family, by: theo)
         }
         await assertRefused(.invitationNotValid, "a withdrawn code") {
             _ = try await backend.invitation(for: withdrawn.code)
@@ -133,6 +199,8 @@ final class EmulatorJourneyTests: XCTestCase {
         family = try await first("Theo's family", in: backend.families(for: theo)) { !$0.isEmpty }[0]
         let members = try await first("members", in: backend.members(of: family)) { !$0.isEmpty }
         XCTAssertEqual(members, [Member(id: theo.id, name: "theo", role: .viewer)])
+        let shared = try await first("Elena's plan covers Theo", in: backend.plan(of: family)) { $0 != nil }
+        XCTAssertEqual(shared?.payerID, elena.id)
         let seen = try await backend.imageData(at: XCTUnwrap(photo.originalPath))
         XCTAssertEqual(seen, image.data)
         await assertRefused(.notAllowed, "a viewer adding a photo") {

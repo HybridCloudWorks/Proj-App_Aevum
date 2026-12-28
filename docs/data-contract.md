@@ -1,14 +1,18 @@
 # Aevum Data Contract
 
 Status: **Canonical v2**  
-Contract version: **2.0.0**  
-Effective: 2026-12-28 (1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
+Contract version: **2.1.0**  
+Effective: 2026-12-28 (2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
 Tracks: [AEV-004](https://github.com/HybridCloudWorks/Proj-App_Aevum/issues/138)
 
 This document is the authoritative persistence contract shared by the
 Apple app, Firebase Security Rules, indexes, and backend processors. New fields or paths
 must be added here before production code depends on them. Breaking changes
 require a new major contract version and an explicit migration.
+
+**Version 2.1.0** defines what a family has paid for: `family_entitlements` gets its
+fields, and `purchase_claims` and `app_store_subscriptions` are new. Nothing that was
+stored before changes.
 
 **Version 2.0.0** retires the cloud AI features: the `ai_tasks` collection, the
 `ai-processing/` Storage path, and the AI requests on a media item. Only
@@ -123,9 +127,52 @@ the invitation. Deleting an invitation withdraws it.
 
 ### `family_entitlements/{familyId}`
 
-What a family has paid for. Reserved for the subscription release: family members
-can read it and only the server can write it. No client may treat a missing
-document as a paid plan.
+What a family has paid for. Everybody in the family can read it. Only the server
+writes it, and the owner may delete it together with the archive. A missing document
+means that nobody has paid, and so does an `expiresAt` in the past: compare it with
+the time, because nothing runs at the moment a plan ends.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `plan` | `family` | The only plan there is |
+| `expiresAt` | timestamp | Paid until then, including Apple's grace period after a failed payment |
+| `renews` | boolean | False once the payer has canceled |
+| `payerId` | UID | Who pays. Any member of the family may |
+| `productId` | string | The App Store product |
+| `updatedAt` | timestamp | Server time |
+
+When two people pay for one family, the plan that lasts longest is shown.
+
+### `purchase_claims/{claimId}`
+
+How the app hands in a purchase. A member of the family creates it, and the server
+checks Apple's signature, answers in the same document and removes the signed
+purchase. The person who paid can read and delete their own claims.
+
+| Field | Type | Mutation |
+| --- | --- | --- |
+| `familyId` | document ID | Immutable; the payer must be in this family |
+| `payerId` | UID | Immutable; equals the creator |
+| `signedTransaction` | string, up to 20,000 characters | Set once by the client; removed by the server |
+| `status` | `pending`, then `recorded` or `refused` | Changed once, by the server |
+| `reason` | `not_verified`, `not_a_plan`, `not_in_family` or `other_family` | Set by the server with `refused` |
+| `createdAt` | timestamp | Immutable; server time |
+
+### `app_store_subscriptions/{originalTransactionId}`
+
+The server's own record of each subscription and the one family it pays for. Closed
+to every client. `family_entitlements` is always worked out from these records.
+
+Fields: `familyId`, `payerId`, `productId`, `environment` (`Production` or
+`Sandbox`), `transactionId`, `purchasedAt`, `signedAt`, `endsAt`, `renews`,
+`revoked` and `updatedAt`. It holds no name, address, price or card detail; Apple
+does not share those.
+
+One subscription pays for one family. The app attaches a UUID made from the family's
+ID to each purchase, and a purchase that carries one family's UUID is refused for
+another. The payer can move their plan to another family they are in. After an archive
+is deleted its subscription can pay for a new one, and the record goes once the plan
+has ended.
 
 ### `family_members/{personId}`
 

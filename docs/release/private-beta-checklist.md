@@ -9,6 +9,7 @@ This checklist separates implementation status from validation status. A merged 
 - [x] Canonical media reservation, upload, preservation, derivative, archive and deletion flow
 - [x] Sign in with Apple, account deletion and ownership handover in the Apple app
 - [x] App Check initialization in the Apple app
+- [x] Family plan: purchase, server-side verification, renewal, refund and expiry
 - [x] Terraform validation job defined
 - [x] Executable Firebase Firestore and Storage Rules test suite
 - [x] Apple app tested on iPhone, iPhone Duo (closed), iPad and Vision Pro simulators
@@ -27,6 +28,8 @@ This checklist separates implementation status from validation status. A merged 
 - [ ] Failure paths validated: interrupted upload, duplicate, revoked collaborator, deleted media, expired session, malformed file, unsupported file
 - [ ] `main` protected with required checks and review/merge policy
 - [ ] Deployment health and rollback procedure validated
+- [ ] Family plan bought, renewed and canceled with a test purchase in TestFlight, against the deployed backend
+- [ ] App Store Server Notifications received from Apple by the deployed function
 - [ ] Observability and release telemetry connected to real sources
 
 ## Release policy

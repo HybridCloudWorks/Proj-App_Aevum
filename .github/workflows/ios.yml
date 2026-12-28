@@ -8,6 +8,7 @@ on:
       - "firestore.rules"
       - "storage.rules"
       - "firestore.indexes.json"
+      - "infrastructure/src/functions/family-plans/AppleRootCA-G3.cer"
       - ".github/workflows/ios.yml"
   pull_request:
     paths:
@@ -15,6 +16,7 @@ on:
       - "firestore.rules"
       - "storage.rules"
       - "firestore.indexes.json"
+      - "infrastructure/src/functions/family-plans/AppleRootCA-G3.cer"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
 
@@ -73,6 +75,11 @@ jobs:
         working-directory: ios
         run: xcodegen generate --spec "${{ matrix.spec || 'project.yml' }}"
 
+      # The server takes a purchase seriously only if this certificate vouches for it.
+      - name: Compare Apple's root certificate with the one on this Mac
+        if: ${{ matrix.device == 'iPhone' }}
+        run: ios/scripts/check-apple-root.sh infrastructure/src/functions/family-plans/AppleRootCA-G3.cer
+
       - name: Boot a simulator
         env:
           SIMULATOR: ${{ matrix.simulator }}
@@ -89,8 +96,12 @@ jobs:
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual AD_HOC_CODE_SIGNING_ALLOWED=YES \
             COMPILER_INDEX_STORE_ENABLE=NO
 
+      # Purchases are made in Xcode's local test store, which charges nobody.
       - name: Run the unit tests
+        env:
+          TEST_RUNNER_AEVUM_SCREENSHOTS: ${{ runner.temp }}/screenshots
         run: |
+          mkdir -p "$RUNNER_TEMP/screenshots"
           ios/scripts/ci-xcodebuild.sh unit-tests test-without-building \
             -xctestrun "$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name '*.xctestrun' | head -1)" \
             -destination "id=$SIMULATOR_UDID" \
