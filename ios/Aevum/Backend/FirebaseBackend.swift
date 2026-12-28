@@ -23,10 +23,12 @@ final class FirebaseBackend: ArchiveBackend {
     private var storage: Storage { Storage.storage() }
 
     /// Longest wait for the server to confirm a write.
-    private let patience: TimeInterval = 15
+    private let patience: TimeInterval
 
     init(emulator: Emulator? = nil) {
         self.emulator = emulator
+        // The first write in a cold simulator on a busy Mac has taken longer than 15.
+        patience = emulator == nil ? 15 : 45
         if let emulator {
             // A project ID that starts with "demo-" can never reach a real project.
             let options = FirebaseOptions(googleAppID: "1:1234567890:ios:abcdef1234567890", gcmSenderID: "1234567890")
