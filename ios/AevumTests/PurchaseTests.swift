@@ -63,6 +63,28 @@ final class PurchaseTests: XCTestCase {
         return count
     }
 
+    /// The test store needs a moment before its lists show what just happened. The
+    /// app doesn't depend on that: it gets a purchase straight from the payment
+    /// sheet, or through `Transaction.updates`.
+    private func settled(_ what: String, line: UInt = #line, _ condition: () async -> Bool) async {
+        for _ in 0..<100 {
+            if await condition() { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("Never happened: \(what)", line: line)
+    }
+
+    @discardableResult
+    private func buy() async throws -> StoreKit.Transaction {
+        let transaction = try await store.buyProduct(identifier: yearly, options: purchases.options)
+        await settled("the store lists the purchase") {
+            let isPaying = await Purchases.isPaying()
+            let waiting = await unfinished()
+            return isPaying && waiting == 1
+        }
+        return transaction
+    }
+
     func testBothPlansAreForSaleTogether() async throws {
         let products = try await Product.products(for: FamilyPlan.productIDs)
         XCTAssertEqual(Set(products.map(\.id)), Set(FamilyPlan.productIDs))
@@ -72,7 +94,7 @@ final class PurchaseTests: XCTestCase {
 
     func testAPurchaseTurnsThePlanOn() async throws {
         XCTAssertNil(session.plan)
-        let bought = try await store.buyProduct(identifier: yearly, options: purchases.options)
+        let bought = try await buy()
         await purchases.refresh()
         await eventually("the plan is on") { self.session.plan?.isActive() == true }
         XCTAssertEqual(session.plan?.payerID, "elena")
@@ -80,14 +102,20 @@ final class PurchaseTests: XCTestCase {
         let paidUntil = try XCTUnwrap(bought.expirationDate)
         XCTAssertEqual(try XCTUnwrap(session.plan).expiresAt.timeIntervalSince(paidUntil), 0, accuracy: 1)
         XCTAssertNil(purchases.problem)
-        let waiting = await unfinished()
-        XCTAssertEqual(waiting, 0, "Apple knows it was delivered")
-        let isPaying = await Purchases.isPaying()
-        XCTAssertTrue(isPaying)
+        await settled("Apple knows it was delivered") { await unfinished() == 0 }
+    }
+
+    func testAPurchaseMadeElsewhereArrivesByItself() async throws {
+        let running = Task { [purchases] in await purchases!.run() }
+        defer { running.cancel() }
+        await eventually("the plan is for sale") { self.purchases.isOffered }
+        // As if bought on another device, while the archive is open here.
+        try await store.buyProduct(identifier: yearly, options: purchases.options)
+        await eventually("the plan is on", within: 15) { self.session.isPayer }
     }
 
     func testAPurchaseSurvivesALostConnection() async throws {
-        try await store.buyProduct(identifier: yearly, options: purchases.options)
+        try await buy()
         // Nothing gets through, whichever list the purchase is found in.
         backend.failsEveryClaim = true
         await purchases.refresh()
@@ -103,7 +131,7 @@ final class PurchaseTests: XCTestCase {
     }
 
     func testAPlanForAnotherArchiveMovesOnlyWhenAsked() async throws {
-        try await store.buyProduct(identifier: yearly, options: purchases.options)
+        try await buy()
         await purchases.refresh()
         await eventually("the first family has it") { self.session.isPayer }
 
@@ -120,13 +148,12 @@ final class PurchaseTests: XCTestCase {
     }
 
     func testAnEndedPlanIsNotHandedOverAgain() async throws {
-        try await store.buyProduct(identifier: yearly, options: purchases.options)
+        try await buy()
         try store.expireSubscription(productIdentifier: yearly)
+        await settled("the store ends the plan") { await !Purchases.isPaying() }
         await purchases.refresh()
         XCTAssertNil(session.plan)
         XCTAssertNil(purchases.problem)
-        let isPaying = await Purchases.isPaying()
-        XCTAssertFalse(isPaying)
     }
 
     func testWhatThePaymentSheetCanAnswer() async {

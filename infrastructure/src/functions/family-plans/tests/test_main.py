@@ -4,6 +4,7 @@ firebase emulators:exec --only firestore --project demo-aevum \
     "python -m unittest discover -s tests -v"
 """
 
+import hashlib
 import os
 import sys
 import time
@@ -420,6 +421,12 @@ class FamilyPlansTest(unittest.TestCase):
                     self.assertTrue(each._enable_online_checks)
                     with self.assertRaises(VerificationException):
                         each.verify_and_decode_transaction(apple.sign(self.period()))
+
+    def test_the_root_certificate_is_apples(self):
+        self.assertEqual(
+            hashlib.sha256(plans.ROOT_CERTIFICATE.read_bytes()).hexdigest(),
+            "63343abfb89a6a03ebb57e9b3f5fa7be7c4f5c756f3017b3a8c488c3653e9179",
+        )
 
     def test_the_app_and_the_server_derive_the_same_token(self):
         # The same pair is in FamilyPlanTests.swift.

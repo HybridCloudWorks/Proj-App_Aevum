@@ -92,6 +92,8 @@ struct PlanView: View {
                     .foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.center)
+            // Apple's screen would rather cut the words than scroll.
+            .fixedSize(horizontal: false, vertical: true)
             .padding()
         }
         .storeButton(.visible, for: .restorePurchases, .policies)
