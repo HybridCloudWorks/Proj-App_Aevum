@@ -78,11 +78,20 @@ jobs:
           test -s infrastructure/computeless/terraform/.terraform.lock.hcl
       - name: Validate data module
         working-directory: infrastructure/data/terraform
-        run: terraform init -backend=false -input=false -lockfile=readonly && terraform validate
+        run: terraform init -backend=false -input=false -lockfile=readonly && terraform validate && terraform test
       - name: Validate computeless module
         working-directory: infrastructure/computeless/terraform
-        run: terraform init -backend=false -input=false -lockfile=readonly && terraform validate
+        run: terraform init -backend=false -input=false -lockfile=readonly && terraform validate && terraform test
       - name: Verify provider lockfiles did not drift
         run: |
           git diff --exit-code -- infrastructure/data/terraform/.terraform.lock.hcl
           git diff --exit-code -- infrastructure/computeless/terraform/.terraform.lock.hcl
+
+  scripts:
+    name: Scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the shell scripts
+        run: git ls-files '*.sh' | xargs shellcheck

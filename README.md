@@ -25,6 +25,7 @@ code also runs [Vision Pro with Firebase](.github/workflows/vision-firebase.yml)
 
 ## More
 
+- [Releasing](docs/release/releasing.md): deploying the backend and sending the app to TestFlight
 - [App Check](docs/security/app-check.md)
 - [Terraform state and apply policy](docs/infrastructure/terraform-state.md)
 - [Dependencies](docs/infrastructure/dependency-management.md)

@@ -50,6 +50,9 @@ Static validation does not require access to production state.
 
 ## Plan/apply workflow
 
+`.github/workflows/deploy-backend.yml` does this from GitHub. It is set up once, with
+[the release guide](../release/releasing.md), and uses the prefixes above.
+
 Production plan/apply should run from an authenticated deployment identity, not a personal credential. Preferred order:
 
 1. initialize the correct remote backend;

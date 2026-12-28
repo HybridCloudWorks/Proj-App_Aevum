@@ -1,0 +1,180 @@
+name: TestFlight
+
+# Started by hand, from main. It builds, signs and uploads only after somebody
+# approves in the "testflight" environment. Setup: docs/release/releasing.md
+#
+# A pull request that touches the release setup gets an unsigned release build
+# instead, which can't be installed or uploaded.
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which version to send
+        type: choice
+        options: [iOS, visionOS, both]
+        default: iOS
+        required: true
+  push:
+    branches: [main]
+    paths: &paths
+      - "ios/project.yml"
+      - "ios/ExportOptions.plist"
+      - "ios/scripts/archive.sh"
+      - "ios/Aevum/Support/**"
+      - ".github/workflows/testflight.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  unsigned:
+    name: Release build (${{ matrix.platform }}, unsigned)
+    if: ${{ github.event_name != 'workflow_dispatch' }}
+    runs-on: xcode-27
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: iOS
+            minutes: 60
+          - platform: visionOS
+            minutes: 330
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: "27.2"
+      - name: Install XcodeGen (pinned)
+        run: ios/scripts/install-xcodegen.sh
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Bring back what is already compiled
+        if: ${{ matrix.platform == 'visionOS' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/CompilationCache
+          key: vision-release-${{ hashFiles('ios/project.yml') }}-${{ github.run_id }}
+          restore-keys: vision-release-
+      - name: Archive without a signature
+        run: ios/scripts/archive.sh "${{ matrix.platform }}" "$RUNNER_TEMP/Aevum.xcarchive" CODE_SIGNING_ALLOWED=NO
+      - name: Keep what is compiled
+        if: ${{ always() && matrix.platform == 'visionOS' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/CompilationCache
+          key: vision-release-${{ hashFiles('ios/project.yml') }}-${{ github.run_id }}
+
+  ready:
+    name: Check that approvals are on
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Refuse to run without a reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/require-approval.sh testflight
+
+  upload:
+    name: Send ${{ matrix.platform }} to TestFlight
+    needs: ready
+    runs-on: xcode-27
+    timeout-minutes: 330
+    # GitHub waits here until somebody approves. The signing keys belong to this
+    # environment, so no other job can read them.
+    environment: testflight
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.platforms == 'both' && '["iOS","visionOS"]' || format('["{0}"]', inputs.platforms)) }}
+    env:
+      # A new number for every attempt, because App Store Connect refuses a
+      # number it has seen.
+      BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the settings
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          DISTRIBUTION_CERT_P12: ${{ secrets.DISTRIBUTION_CERT_P12 }}
+          DISTRIBUTION_CERT_PASSWORD: ${{ secrets.DISTRIBUTION_CERT_PASSWORD }}
+          PROVISIONING_PROFILE: ${{ matrix.platform == 'iOS' && secrets.PROVISIONING_PROFILE_IOS || secrets.PROVISIONING_PROFILE_VISIONOS }}
+        run: .github/scripts/require-settings.sh APPLE_TEAM_ID ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8 DISTRIBUTION_CERT_P12 DISTRIBUTION_CERT_PASSWORD PROVISIONING_PROFILE
+
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: "27.2"
+      - name: Install XcodeGen (pinned)
+        run: ios/scripts/install-xcodegen.sh
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Install the certificate, the profile and the upload key
+        env:
+          CERT: ${{ secrets.DISTRIBUTION_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.DISTRIBUTION_CERT_PASSWORD }}
+          PROFILE: ${{ matrix.platform == 'iOS' && secrets.PROVISIONING_PROFILE_IOS || secrets.PROVISIONING_PROFILE_VISIONOS }}
+          KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          KEY: ${{ secrets.ASC_API_KEY_P8 }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: ios/scripts/install-signing.sh
+
+      - name: Bring back what is already compiled
+        if: ${{ matrix.platform == 'visionOS' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/CompilationCache
+          key: vision-release-${{ hashFiles('ios/project.yml') }}-${{ github.run_id }}
+          restore-keys: vision-release-
+
+      - name: Archive
+        env:
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          ios/scripts/archive.sh "${{ matrix.platform }}" "$RUNNER_TEMP/Aevum.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution" AEVUM_PROFILE="$PROFILE_NAME"
+
+      - name: Upload to TestFlight
+        env:
+          KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: |
+          ios/scripts/ci-xcodebuild.sh upload -exportArchive \
+            -archivePath "$RUNNER_TEMP/Aevum.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$EXPORT_OPTIONS" \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"
+          echo "Sent build $BUILD_NUMBER for ${{ matrix.platform }}. App Store Connect still has to process it." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the signing material
+        if: ${{ always() }}
+        run: |
+          if [ -n "${KEYCHAIN_PATH:-}" ]; then security delete-keychain "$KEYCHAIN_PATH" || true; fi
+          rm -rf "$RUNNER_TEMP/signing"
+          if [ -n "${PROFILE_PATH:-}" ]; then rm -f "$PROFILE_PATH"; fi
