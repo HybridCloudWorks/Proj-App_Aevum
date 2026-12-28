@@ -619,6 +619,7 @@ final class FirebaseBackend: ArchiveBackend {
         }
         if let place = Self.fields(of: draft.place) { reservation["place"] = place }
         if let record = draft.record { reservation["record"] = Self.fields(of: record) }
+        if let repairOf = draft.repairOf { reservation["repairOf"] = repairOf }
         if let sound = draft.sound {
             reservation["sound"] = ["seconds": sound.seconds, "photoId": Self.orNull(sound.photoID)] as [String: Any]
         }
@@ -840,6 +841,7 @@ final class FirebaseBackend: ArchiveBackend {
             sound: (data["sound"] as? [String: Any]).map {
                 Sound(seconds: $0["seconds"] as? Int ?? 0, photoID: $0["photoId"] as? String)
             },
+            repairOf: data["repairOf"] as? String,
             isHidden: data["hidden"] as? Bool ?? true,
             addedAt: (data["createdAt"] as? Timestamp)?.dateValue() ?? Date(),
             addedBy: addedBy,

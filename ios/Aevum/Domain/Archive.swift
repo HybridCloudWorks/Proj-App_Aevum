@@ -104,6 +104,8 @@ struct Photo: Identifiable, Hashable, Sendable {
     var record: RecordPage?
     /// Set when this is a recording and not a picture.
     var sound: Sound?
+    /// Set when this is a repaired copy of another photo. It shows with that one only.
+    var repairOf: String?
     /// Only the owner of the archive can see this.
     var isHidden = false
     var addedAt: Date

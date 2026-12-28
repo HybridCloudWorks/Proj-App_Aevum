@@ -74,7 +74,7 @@ struct ArchiveView: View {
     private static var firstScreen: Screen {
         #if DEBUG
         switch DemoLaunch.current.screen {
-        case "photos", "photo", "faces", "records": return .photos
+        case "photos", "photo", "faces", "repair", "records": return .photos
         case "search": return .search
         case "tree", "person", "hidden", "map": return .tree
         case "sharing", "export", "passing-on": return .sharing

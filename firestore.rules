@@ -1,4 +1,4 @@
-// Canonical schema and authorization semantics: docs/data-contract.md (v4.1.0)
+// Canonical schema and authorization semantics: docs/data-contract.md (v4.2.0)
 rules_version = '2';
 
 service cloud.firestore {

@@ -306,7 +306,7 @@ final class DemoBackend: ArchiveBackend {
         allPhotos.value[family.id, default: []].append(Photo(
             id: id, caption: draft.caption, story: draft.story, personIDs: draft.personIDs,
             takenAt: draft.takenAt ?? (draft.record == nil ? file.takenAt : nil), place: draft.place,
-            record: draft.record, sound: draft.sound, isHidden: draft.isHidden, addedAt: Date(), addedBy: account.id,
+            record: draft.record, sound: draft.sound, repairOf: draft.repairOf, isHidden: draft.isHidden, addedAt: Date(), addedBy: account.id,
             bytes: file.data.count, originalPath: path
         ))
     }

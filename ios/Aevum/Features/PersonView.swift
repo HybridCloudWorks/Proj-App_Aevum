@@ -11,6 +11,7 @@ struct PersonView: View {
     @State private var isConfirmingDelete = false
     @State private var editedEvent: LifeEvent?
     @State private var isRecording = false
+    @State private var isDraftingStory = false
 
     private var person: Person? { session.graph[personID] }
 
@@ -41,8 +42,15 @@ struct PersonView: View {
                 .listRowBackground(Color.clear)
             }
 
-            if !person.biography.isEmpty {
-                Section("Story") { Text(person.biography) }
+            let canDraft = session.canEdit && StoryDrafter.isAvailable
+                && LifeFacts(of: person, in: session.graph, session.items).isEnough
+            if !person.biography.isEmpty || canDraft {
+                Section("Story") {
+                    if !person.biography.isEmpty { Text(person.biography) }
+                    if canDraft {
+                        Button("Write a story from the archive", systemImage: "apple.intelligence") { isDraftingStory = true }
+                    }
+                }
             }
 
             life(of: person)
@@ -124,6 +132,7 @@ struct PersonView: View {
             }
         }
         .sheet(item: $editor) { PersonEditor(purpose: $0) }
+        .sheet(isPresented: $isDraftingStory) { DraftStoryView(person: person) }
         .sheet(isPresented: $isRecording) { RecordStoryView(personID: person.id) }
         .sheet(item: $editedEvent) { EventEditor(personID: person.id, event: $0) }
         .sheet(item: $linking) { relation in LinkPicker(person: person, relation: relation) }

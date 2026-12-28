@@ -12,6 +12,9 @@ relatives its owner invites. The server is the Firebase project described in
 - One search across people, stories, captions, months and years
 - A family tree with parents, partners, children, brothers and sisters, dates that may be incomplete,
   and stories
+- Repair: brings back faded, dusty or soft photos on the device, as a second copy. The original never changes
+- Stories written on the device by Apple Intelligence from what the archive knows about somebody. Each sentence has
+  to rest on those facts, a relative checks it, and what the family wrote stays
 - Hiding: the owner can keep a person, photo, record or story to themselves. The server refuses it to everybody
   else, also in the export a relative makes
 - Passing the archive on: the owner names a relative, who can take over after a long silence and thirty days' notice.

@@ -92,7 +92,7 @@ final class FamilySession {
             },
             watch({ [account] in $0.photos(in: $1, for: account) }) { session, photos in
                 session.items = photos.filter(\.isVisible)
-                session.photos = session.items.filter { $0.record == nil && $0.sound == nil }
+                session.photos = session.items.filter { $0.record == nil && $0.sound == nil && $0.repairOf == nil }
                 session.stories = session.items.filter { $0.sound != nil }.sorted { $0.addedAt > $1.addedAt }
                 session.records = FamilyRecord.gather(session.items)
                 if !session.hasLoadedPhotos { session.clearAbandonedUploads(photos) }
@@ -262,6 +262,34 @@ final class FamilySession {
         person.photoID.flatMap { id in photos.first { $0.id == id } }
     }
 
+    private func repairs(of photo: Photo) -> [Photo] { items.filter { $0.repairOf == photo.id } }
+
+    /// The repaired copy, if somebody made one.
+    func repair(of photo: Photo) -> Photo? { repairs(of: photo).max { $0.addedAt < $1.addedAt } }
+
+    /// Saves what is known about a photo. A repaired copy is never seen by more people
+    /// than the photo itself.
+    func update(_ photo: Photo) async throws {
+        for var repair in repairs(of: photo) where repair.isHidden != photo.isHidden {
+            repair.isHidden = photo.isHidden
+            try await backend.update(repair)
+        }
+        try await backend.update(photo)
+    }
+
+    /// The new copy takes the place of an earlier one. The original stays.
+    func keep(_ file: PreparedImage, asRepairOf photo: Photo) async throws {
+        guard hasRoom(for: file) else { throw AevumError.archiveFull }
+        let earlier = repairs(of: photo)
+        let draft = PhotoDraft(caption: photo.caption, takenAt: photo.takenAt, repairOf: photo.id, isHidden: photo.isHidden)
+        try await backend.add(PreparedFile(file), draft, to: family, by: account)
+        for repair in earlier { try await backend.delete(repair, from: family) }
+    }
+
+    func removeRepair(of photo: Photo) async throws {
+        for repair in repairs(of: photo) { try await backend.delete(repair, from: family) }
+    }
+
     var allowance: Int { StorageAllowance.bytes(with: plan) }
     var isOverAllowance: Bool { usedBytes > allowance }
 
@@ -274,6 +302,7 @@ final class FamilySession {
     func hasRoom(for image: PreparedImage) -> Bool { hasRoom(for: image.data.count) }
 
     func delete(_ photo: Photo) async throws {
+        for repair in repairs(of: photo) { try await backend.delete(repair, from: family) }
         try await backend.delete(photo, from: family)
     }
 

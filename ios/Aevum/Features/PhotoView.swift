@@ -15,6 +15,8 @@ struct PhotoView: View {
     @State private var showsNames = false
     @State private var isRecording = false
     @State private var original: URL?
+    @State private var isRepairing = Self.startsRepairing
+    @State private var showsOriginal = false
 
     private var photo: Photo? { session.photos.first { $0.id == photoID } }
 
@@ -53,7 +55,10 @@ struct PhotoView: View {
     }
 
     private func picture(_ photo: Photo) -> some View {
-        StoredImage(path: photo.screenPath, maximumPixels: 2600, contentMode: .fit)
+        StoredImage(
+            path: (showsOriginal ? nil : session.repair(of: photo)?.screenPath) ?? photo.screenPath,
+            maximumPixels: 2600, contentMode: .fit
+        )
             .overlay { names(on: photo) }
             .frame(maxWidth: .infinity, minHeight: 240)
             .accessibilityLabel(photo.caption.isEmpty ? "Photo" : photo.caption)
@@ -77,6 +82,14 @@ struct PhotoView: View {
 
     private func details(_ photo: Photo) -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            if session.repair(of: photo) != nil {
+                Picker("Show", selection: $showsOriginal) {
+                    Text("Original").tag(true)
+                    Text("Repaired").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 320)
+            }
             if photo.isHidden { HiddenBadge() }
             if !photo.caption.isEmpty {
                 Text(photo.caption).font(.system(.title2, design: .serif, weight: .semibold))
@@ -88,6 +101,15 @@ struct PhotoView: View {
                 Label(place.name, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(.secondary)
             }
             if !photo.story.isEmpty { Text(photo.story) }
+            if session.canEdit {
+                if session.repair(of: photo) == nil {
+                    Button("Repair this photo", systemImage: "wand.and.sparkles") { isRepairing = true }
+                } else {
+                    Button("Remove the repaired copy", systemImage: "arrow.uturn.backward", role: .destructive) {
+                        Task { await runner.run { try await session.removeRepair(of: photo) } }
+                    }
+                }
+            }
 
             let stories = session.stories(about: photo)
             if !stories.isEmpty || session.canEdit {
@@ -139,6 +161,7 @@ struct PhotoView: View {
         }
         .task(id: photo.originalPath) { original = await images.file(of: photo) }
         .sheet(isPresented: $isEditing) { PhotoEditor(photo: photo) }
+        .sheet(isPresented: $isRepairing) { RepairView(photo: photo) }
         .sheet(isPresented: $isRecording) { RecordStoryView(photoID: photo.id) }
         .sheet(isPresented: $isNamingFaces) { FacesView(photoIDs: [photo.id]) }
         .confirmationDialog(
@@ -155,6 +178,14 @@ struct PhotoView: View {
             Text("The original and every copy are removed. This can't be undone.")
         }
         .disabled(runner.isRunning)
+    }
+
+    private static var startsRepairing: Bool {
+        #if DEBUG
+        DemoLaunch.current.screen == "repair"
+        #else
+        false
+        #endif
     }
 
     private static var startsNamingFaces: Bool {
@@ -226,7 +257,7 @@ private struct PhotoEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "checkmark") {
                         Task {
-                            if await runner.run({ try await session.backend.update(photo) }) { dismiss() }
+                            if await runner.run({ try await session.update(photo) }) { dismiss() }
                         }
                     }
                 }

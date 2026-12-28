@@ -41,16 +41,17 @@ struct ArchiveSnapshot: Sendable {
             let group = photo.sound != nil ? "Voice stories" : photo.record != nil ? "Records" : day.map { String($0.prefix(4)) } ?? "Undated"
             let title = photo.caption.isEmpty ? photo.record?.kind.title ?? (photo.sound == nil ? "" : "Story") : photo.caption
             let page = photo.record.map { "page \($0.number)" }
-            let words = [day, Self.fileName(title), page].compactMap { $0 }.filter { !$0.isEmpty }
+            let copy = photo.repairOf == nil ? nil : "(repaired)"
+            let words = [day, Self.fileName(title), page, copy].compactMap { $0 }.filter { !$0.isEmpty }
             let name = words.isEmpty ? "Photo" : words.joined(separator: " ")
             let kind = photo.originalPath.map { ($0 as NSString).pathExtension } ?? ""
             let folder = photo.record == nil && photo.sound == nil ? "Photos/\(group)" : group
             var file = "\(folder)/\(name).\(kind)"
-            var copy = 2
+            var number = 2
             // Windows and most Macs see "Lake.jpg" and "lake.jpg" as one file.
             while !taken.insert(file.lowercased()).inserted {
-                file = "\(folder)/\(name) \(copy).\(kind)"
-                copy += 1
+                file = "\(folder)/\(name) \(number).\(kind)"
+                number += 1
             }
             return Item(
                 photo: photo, file: file, preview: String(format: "Pictures for the page/%05d.jpg", index + 1), group: group

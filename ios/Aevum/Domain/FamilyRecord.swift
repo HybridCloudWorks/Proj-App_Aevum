@@ -39,6 +39,7 @@ struct PhotoDraft: Hashable, Sendable {
     var place: Place?
     var record: RecordPage?
     var sound: Sound?
+    var repairOf: Photo.ID?
     var isHidden = false
 }
 
