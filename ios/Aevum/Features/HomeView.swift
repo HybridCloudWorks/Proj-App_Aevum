@@ -208,7 +208,7 @@ struct HomeView: View {
             Button { isNamingFaces = true } label: {
                 HomeCard {
                     HStack(spacing: 14) {
-                        Image(systemName: "person.crop.square.badge.plus").font(.title2).foregroundStyle(.tint).frame(width: 36)
+                        Image(systemName: "person.crop.circle.badge.questionmark").font(.title2).foregroundStyle(.tint).frame(width: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Who is this?").font(.system(.title3, design: .serif, weight: .semibold))
                             Text(count == 1 ? "1 photo has no names yet" : "\(count) photos have no names yet")

@@ -1,4 +1,5 @@
 import CoreGraphics
+import UIKit
 import XCTest
 @testable import Aevum
 
@@ -61,5 +62,15 @@ final class FaceTests: XCTestCase {
         XCTAssertEqual(Set(found), ["arthur", "ruth", "sam"], "Noor wasn't born, Walter had died and David has a name already")
         XCTAssertEqual(found.first, "sam", "Seen with David before, and in more photos")
         XCTAssertEqual(graph.suggestions(for: photo("undated"), among: []).count, 6)
+    }
+
+    /// Only that it answers: a drawn picture holds no face, and not every simulator can look.
+    func testLookingForFacesEnds() async throws {
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 300)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
+        }
+        let faces = await FaceFinder.faces(in: try XCTUnwrap(picture.cgImage))
+        XCTAssertEqual(faces, [])
     }
 }

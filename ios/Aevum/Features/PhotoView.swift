@@ -119,7 +119,7 @@ struct PhotoView: View {
                     Toggle("Names on the photo", systemImage: "person.text.rectangle", isOn: $showsNames)
                 }
                 if session.canEdit {
-                    Button("Say who is in it", systemImage: "person.crop.square.badge.plus") { isNamingFaces = true }
+                    Button("Say who is in it", systemImage: "person.crop.circle.badge.questionmark") { isNamingFaces = true }
                     Button("Edit", systemImage: "pencil") { isEditing = true }
                     Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
                 }

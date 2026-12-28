@@ -13,6 +13,7 @@ output="${2:?usage: take-screenshots.sh <derived data> <output>}"
 device="${SIMULATOR_UDID:?SIMULATOR_UDID is not set}"
 bundle="app.aevum.aevumNative"
 mkdir -p "$output"
+closed=0
 
 app="$(find "$derived/Build/Products" -maxdepth 2 -name Aevum.app | head -1)"
 xcrun simctl install "$device" "$app"
@@ -28,6 +29,17 @@ shoot() {
   xcrun simctl launch "$device" "$bundle" -demo "$@"
   # A slow Mac can still be animating the first screen after six seconds.
   sleep 10
+  local running
+  running="$(xcrun simctl spawn "$device" launchctl list | awk -v app="$bundle" 'index($0, app) && $1 ~ /^[0-9]+$/' || true)"
+  if [ -z "$running" ]; then
+    echo "::error::Aevum closed by itself on $name."
+    report="$(ls -t "$HOME/Library/Logs/DiagnosticReports"/Aevum*.ips 2>/dev/null | head -1 || true)"
+    if [ -n "$report" ]; then
+      head -c 6000 "$report"
+      grep -n -A 60 '"triggered"' "$report" | head -200 || true
+    fi
+    closed=1
+  fi
   if [ -z "${DISPLAYS:-}" ]; then
     xcrun simctl io "$device" screenshot "$output/$name.png"
   else
@@ -65,3 +77,4 @@ shoot 9-tree-large-text -demo-screen tree
 shoot 15-home-large-text -demo-screen home
 setting ui "$device" content_size large
 setting ui "$device" appearance light
+exit "$closed"
