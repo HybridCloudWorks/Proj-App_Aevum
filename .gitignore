@@ -1,26 +1,13 @@
-node_modules
 .env
 .env.*
 !.env.example
-dist/
 .firebase/
 .firebaserc
-firestore-debug.log
-ui-debug.log
-firebase-debug.log
 .DS_Store
-
-# FVM Version Cache
-.fvm/
-
-# Flutter generated files
-apps/mobile/linux/flutter/generated_*
-apps/mobile/macos/Flutter/GeneratedPluginRegistrant.swift
-apps/mobile/windows/flutter/generated_*
-
-# Coverage artifacts
-coverage/
-apps/web/coverage/
-
-# Logs
+node_modules/
+__pycache__/
+.terraform/
+*.tfplan
+*.tfstate*
+*-source.zip
 *.log

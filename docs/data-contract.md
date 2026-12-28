@@ -1,14 +1,18 @@
 # Aevum Data Contract
 
-Status: **Canonical v1**  
-Contract version: **1.1.0**  
-Effective: 2026-12-27 (1.0.0: 2026-08-29)  
+Status: **Canonical v2**  
+Contract version: **2.0.0**  
+Effective: 2026-12-28 (1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
 Tracks: [AEV-004](https://github.com/HybridCloudWorks/Proj-App_Aevum/issues/138)
 
-This document is the authoritative persistence contract shared by the iPhone
-app, web, mobile, Firebase Security Rules, indexes, and backend processors. New fields or paths
+This document is the authoritative persistence contract shared by the
+Apple app, Firebase Security Rules, indexes, and backend processors. New fields or paths
 must be added here before production code depends on them. Breaking changes
 require a new major contract version and an explicit migration.
+
+**Version 2.0.0** retires the cloud AI features: the `ai_tasks` collection, the
+`ai-processing/` Storage path, and the AI requests on a media item. No released
+app used them, so there is no data to migrate.
 
 ## Conventions
 
@@ -154,7 +158,7 @@ Canonical record for one client upload and all derivatives.
 | `familyId` | document ID | yes | Immutable |
 | `createdBy` / `uploadedBy` | UID | yes | Immutable and equal to reserving uploader |
 | `status` | state | yes | State-machine controlled |
-| `aiStatus` | state | yes | State-machine controlled |
+| `aiStatus` | `waiting` | yes | Reserved. Set to `waiting` when created and never changed by a client |
 | `storage.originalPath` | string | after upload | Set once during finalization |
 | `storage.displayPath` | string | after processing | Trusted processor only |
 | `storage.thumbnailPath` | string | after processing | Trusted processor only |
@@ -165,24 +169,13 @@ Canonical record for one client upload and all derivatives.
 
 Client lifecycle: `uploading -> uploaded | upload_failed`. Trusted preservation
 moves uploaded media to `processed` and writes immutable derivative/archive
-provenance. Client AI requests transition `aiStatus` from `waiting` to
-`pending` or `restoration_pending`; trusted workers write results/failures.
-Processors must be idempotent by media ID plus source generation.
+provenance. Processors must be idempotent by media ID plus source generation.
 
 ### `albums/{albumId}`
 
 Family-scoped grouping. Required identity fields are `familyId`, `createdBy`,
 `createdAt`, and `updatedAt`; identity fields are immutable. Album membership
 references `media_items` IDs in the same family.
-
-### `ai_tasks/{taskId}`
-
-User-visible asynchronous AI work.
-
-Required fields: immutable `userId`, `createdAt`; mutable `status` and
-`updatedAt`. A task that operates on family media must also record immutable
-`familyId` and `mediaId`; backend workers must verify the task user can access
-that family before processing.
 
 ### `audit_events/{eventId}`
 
@@ -198,7 +191,6 @@ Append-only backend provenance. Required fields: `eventType`, `actorType`,
 | Original media | `families/{familyId}/media/{mediaId}/original/{fileName}` | Authorized editor creates once after reserving matching media record |
 | Derivatives | `families/{familyId}/media/{mediaId}/derived/{generation}/{fileName}` | Family-readable; trusted processor writes |
 | Member photo | `families/{familyId}/members/{personId}/{fileName}` | Authorized editor creates/deletes |
-| AI staging | `ai-processing/{uid}/{taskId}/{fileName}` | Owning user create/read/delete; temporary |
 | Managed assets | `public/{path}` | Authenticated read; admin write |
 
 Client image uploads are limited to JPEG, PNG, TIFF, WebP, HEIC, or HEIF and

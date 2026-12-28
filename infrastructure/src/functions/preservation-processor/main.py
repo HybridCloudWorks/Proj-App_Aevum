@@ -271,7 +271,6 @@ def process_upload(cloud_event):
 
         update = {
             "status": "processed",
-            "aiStatus": "pending",
             "storage.originalPath": object_name,
             "storage.originalGsUri": f"gs://{bucket_name}/{object_name}",
             "storage.displayPath": display_path,

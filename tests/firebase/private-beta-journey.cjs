@@ -299,18 +299,15 @@ async function main() {
   await privilegedEnv.withSecurityRulesDisabled(async (context) => {
     await updateDoc(doc(context.firestore(), "media_items", mediaId), {
       status: "processed",
-      aiStatus: "failed",
-      aiErrorCode: "analysis_unavailable",
-      updatedAt: "ai-failed",
+      updatedAt: "processed",
     });
   });
 
-  const preservedAfterAiFailure = await getDoc(
+  const processed = await getDoc(
     doc(owner.firestore, "media_items", mediaId),
   );
-  assert.equal(preservedAfterAiFailure.data().status, "processed");
-  assert.equal(preservedAfterAiFailure.data().aiStatus, "failed");
-  assert.equal(preservedAfterAiFailure.data().storage.originalPath, originalPath);
+  assert.equal(processed.data().status, "processed");
+  assert.equal(processed.data().storage.originalPath, originalPath);
 
   console.log("Private Beta golden journey passed.");
 }
