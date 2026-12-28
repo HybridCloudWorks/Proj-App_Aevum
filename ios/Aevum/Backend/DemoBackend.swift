@@ -21,6 +21,9 @@ final class DemoBackend: ArchiveBackend {
 
     /// When set, the next call that writes throws it.
     var nextFailure: AevumError?
+    /// When set, no photo can be opened, for this reason.
+    var refusesImages: AevumError?
+    private(set) var imagesHandedOver = 0
     /// No purchase reaches the server while this is true.
     var failsEveryClaim = false
 
@@ -273,7 +276,9 @@ final class DemoBackend: ArchiveBackend {
     }
 
     func imageData(at path: String) async throws -> Data {
+        if let refusesImages { throw refusesImages }
         guard let data = files[path] else { throw AevumError.unavailable }
+        imagesHandedOver += 1
         return data
     }
 

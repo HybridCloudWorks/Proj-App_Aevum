@@ -517,7 +517,7 @@ final class FirebaseBackend: ArchiveBackend {
         let reserve = store.batch()
         reserve.setData(reservation, forDocument: record)
         count(image.data.count, for: record.documentID, in: family, with: reserve)
-        try await commit(reserve, waitForServer: true)
+        try await commit(reserve, about: record.documentID, in: family) { $0 != nil }
 
         do {
             let metadata = StorageMetadata()
@@ -532,7 +532,9 @@ final class FirebaseBackend: ArchiveBackend {
                 "uploadCompletedAt": FieldValue.serverTimestamp(),
                 "updatedAt": FieldValue.serverTimestamp(),
             ], forDocument: record)
-            try await commit(finish, waitForServer: true)
+            try await commit(finish, about: record.documentID, in: family) {
+                $0?["status"] as? String == Photo.Status.uploaded.rawValue
+            }
         } catch {
             // Leave nothing half finished behind. The person can try again.
             try? await storage.reference(withPath: path).delete()
@@ -570,7 +572,7 @@ final class FirebaseBackend: ArchiveBackend {
             let batch = store.batch()
             batch.deleteDocument(store.collection("media_items").document(photo.id))
             if photo.bytes > 0 { count(-photo.bytes, for: photo.id, in: family, with: batch) }
-            try await commit(batch, waitForServer: true)
+            try await commit(batch, about: photo.id, in: family) { $0 == nil }
         }
     }
 
@@ -697,6 +699,22 @@ final class FirebaseBackend: ArchiveBackend {
                 }
             }
             continuation.onTermination = { _ in listener.remove() }
+        }
+    }
+
+    /// When the answer to a write gets lost, Firestore sends the write again. The rules
+    /// refuse the second one, because the photo and the count have moved already. So
+    /// look at what is there before calling it a failure.
+    private func commit(
+        _ batch: WriteBatch, about photoID: Photo.ID, in family: Family, isDone: ([String: Any]?) -> Bool
+    ) async throws {
+        do { try await commit(batch, waitForServer: true) } catch AevumError.notAllowed {
+            let found = try? await store.collection("media_items")
+                .whereField("familyId", isEqualTo: family.id)
+                // As a range, because the rules refuse to say that one document is missing.
+                .order(by: FieldPath.documentID()).start(at: [photoID]).end(at: [photoID])
+                .getDocuments(source: .server)
+            guard let found, isDone(found.documents.first?.data()) else { throw AevumError.notAllowed }
         }
     }
 

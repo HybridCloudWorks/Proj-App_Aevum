@@ -64,7 +64,7 @@ struct ArchiveView: View {
         #if DEBUG
         switch DemoLaunch.current.screen {
         case "tree", "person": return .tree
-        case "sharing": return .sharing
+        case "sharing", "export": return .sharing
         default: break
         }
         #endif

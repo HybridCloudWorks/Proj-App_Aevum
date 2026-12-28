@@ -8,14 +8,22 @@ const {
   initializeTestEnvironment,
 } = require("@firebase/rules-unit-testing");
 const {
+  collection,
   deleteDoc,
   doc,
+  documentId,
+  endAt,
   getDoc,
+  getDocs,
   increment,
+  orderBy,
+  query,
   serverTimestamp,
   setDoc,
+  startAt,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
 } = require("firebase/firestore");
 const { ref, uploadBytes } = require("firebase/storage");
@@ -298,6 +306,25 @@ async function main() {
       }),
     );
     await assertFails(remove("owner", "theirs"));
+  });
+
+  // Firestore sends a write again when its answer got lost, and then the rules refuse
+  // it. The app tells the two apart by looking for the photo.
+  await run("a deletion sent twice is refused, and the photo can be seen to be gone", async () => {
+    const find = (uid, id) =>
+      getDocs(query(
+        collection(db(uid), "media_items"), where("familyId", "==", familyId),
+        orderBy(documentId()), startAt(id), endAt(id),
+      ));
+    await assertSucceeds(reserve("owner", "one"));
+    assert.equal((await assertSucceeds(find("owner", "one"))).size, 1);
+    await assertFails(reserve("owner", "one"));
+    await assertUsed(4 * MB);
+    await assertSucceeds(remove("owner", "one"));
+    await assertFails(remove("owner", "one"));
+    await assertUsed(0);
+    assert.equal((await assertSucceeds(find("owner", "one"))).size, 0);
+    await assertFails(find("stranger", "one"));
   });
 
   await run("a photo from before limits can still be deleted", async () => {

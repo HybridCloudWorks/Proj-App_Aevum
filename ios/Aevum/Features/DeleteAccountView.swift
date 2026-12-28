@@ -21,7 +21,7 @@ struct DeleteAccountView: View {
                     Label("An archive only you use is deleted, with every photo in it.", systemImage: "photo.stack")
                     Label("Photos and people you added to somebody else's archive stay there.", systemImage: "person.3")
                 } footer: {
-                    Text("This can't be undone. Save any photos you want to keep first.")
+                    Text("This can't be undone. To keep a copy of your archive, close this and choose Export everything first.")
                 }
 
                 // Apple keeps charging after an account is gone, so say it in time.

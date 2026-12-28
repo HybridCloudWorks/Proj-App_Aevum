@@ -126,6 +126,8 @@ eight relatives who each look at a fifth of them every month:
 | 25 GB | 6,250 | $1.90 |
 | 50 GB | 12,500 | $3.80 |
 
+Exporting costs you download fees: about $0.12 per GB, so $3 each time somebody exports a full 25 GB.
+
 As a yardstick, $39.99 a year leaves about $2.83 a month after Apple's 15%.
 
 ## Deploy the backend

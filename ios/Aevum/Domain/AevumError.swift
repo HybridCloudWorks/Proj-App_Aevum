@@ -15,6 +15,8 @@ enum AevumError: LocalizedError, Equatable {
     case purchaseNotConfirmed
     case purchaseRefused
     case planUsedElsewhere
+    case exportNeedsSpace
+    case exportNotWritten
     case unavailable
 
     var errorDescription: String? {
@@ -45,6 +47,10 @@ enum AevumError: LocalizedError, Equatable {
             "Aevum couldn't confirm this purchase, so the plan isn't on. If Apple charged you, you can ask Apple for a refund."
         case .planUsedElsewhere:
             "The plan you pay for belongs to another archive."
+        case .exportNeedsSpace:
+            "There isn't enough room there for the whole archive. Make room, or choose another place."
+        case .exportNotWritten:
+            "Aevum couldn't write in that folder. It may be read-only, or the drive may be gone."
         case .unavailable:
             "Something went wrong. Try again in a moment."
         }

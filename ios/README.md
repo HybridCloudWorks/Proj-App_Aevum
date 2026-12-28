@@ -17,8 +17,10 @@ relatives its owner invites. The server is the Firebase project described in
 - A family plan, paid through the App Store: one person pays and everybody in the family has it
 - Space for photos: 1 GB for free and 25 GB with the plan. Nothing is deleted when a plan ends
 
-Not here yet: exporting a whole archive, videos, uploads that continue in the background, and AI
-descriptions.
+- Exporting the whole archive to a folder: every original, a page to look through on any computer, and the
+  tree as a GEDCOM file. The owner and relatives who can edit can do it, with or without a plan
+
+Not here yet: videos, uploads and exports that continue in the background, and AI descriptions.
 
 ## Devices
 
