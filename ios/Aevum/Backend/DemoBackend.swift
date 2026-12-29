@@ -19,6 +19,9 @@ final class DemoBackend: ArchiveBackend {
     let usage = Broadcast<[String: Int]>([:])
     /// Tests set the times in it, because nobody wants to wait a year.
     let successions = Broadcast<[String: Succession]>([:])
+    private(set) var allComments = Broadcast<[String: [Comment]]>([:])
+    private(set) var allReports = Broadcast<[String: [Report]]>([:])
+    private(set) var allBlocks = Broadcast<[Account.ID: Set<Account.ID>]>([:])
     private var files: [String: Data] = [:]
 
     /// When set, the next call that writes throws it.
@@ -75,12 +78,66 @@ final class DemoBackend: ArchiveBackend {
                 memberRoles.value[family.id] = nil
                 plans.value[family.id] = nil
                 usage.value[family.id] = nil
+                allComments.value[family.id] = nil
+                allReports.value[family.id] = nil
             } else {
                 try await leave(family, as: me)
             }
         }
+        for id in allComments.value.keys { allComments.value[id]?.removeAll { $0.authorID == me.id } }
+        for id in allReports.value.keys { allReports.value[id]?.removeAll { $0.reporterID == me.id } }
+        allBlocks.value[me.id] = nil
         account.value = nil
     }
+
+    // MARK: Comments, reports and blocking
+
+    func comments(in family: Family, for account: Account) -> AsyncThrowingStream<[Comment], Error> {
+        stream(allComments) { ($0[family.id] ?? []).filter { !$0.isHidden || family.ownerID == account.id } }
+    }
+
+    func add(_ comment: Comment, in family: Family) async throws {
+        try failIfAsked()
+        allComments.value[family.id, default: []].append(comment)
+    }
+
+    func delete(_ comment: Comment) async throws {
+        try failIfAsked()
+        for id in allComments.value.keys { allComments.value[id]?.removeAll { $0.id == comment.id } }
+    }
+
+    func hide(_ comments: [Comment], _ hidden: Bool) async throws {
+        let ids = Set(comments.map(\.id))
+        for (family, all) in allComments.value {
+            allComments.value[family] = all.map { comment in
+                var comment = comment
+                if ids.contains(comment.id) { comment.isHidden = hidden }
+                return comment
+            }
+        }
+    }
+
+    func reports(in family: Family) -> AsyncThrowingStream<[Report], Error> { stream(allReports) { $0[family.id] ?? [] } }
+
+    func send(_ report: Report, in family: Family) async throws {
+        try failIfAsked()
+        allReports.value[family.id, default: []].append(report)
+    }
+
+    func settle(_ report: Report) async throws {
+        for id in allReports.value.keys { allReports.value[id]?.removeAll { $0.id == report.id } }
+    }
+
+    func blocked(by account: Account) -> AsyncThrowingStream<Set<Account.ID>, Error> {
+        stream(allBlocks) { $0[account.id] ?? [] }
+    }
+
+    func block(_ member: Account.ID, by account: Account) async throws {
+        try failIfAsked()
+        allBlocks.value[account.id, default: []].insert(member)
+    }
+
+    func unblock(_ member: Account.ID, by account: Account) async throws { allBlocks.value[account.id]?.remove(member) }
 
     // MARK: Family
 
@@ -466,6 +523,12 @@ final class DemoBackend: ArchiveBackend {
             addedAt: Date(timeIntervalSinceNow: -7200), addedBy: "demo-theo", status: .processed, originalPath: story
         ))
         allPhotos.value = [family.id: photos]
+        allComments.value = [family.id: [
+            Comment(id: "comment-1", subject: .item("photo-5"), text: "I remember this one! Clara had been baking for three days.",
+                    authorID: "demo-ruth", addedAt: Date(timeIntervalSinceNow: -2 * 24 * 60 * 60)),
+            Comment(id: "comment-2", subject: .item("photo-5"), text: "And the cat ate the ham.",
+                    authorID: "demo-theo", addedAt: Date(timeIntervalSinceNow: -26 * 60 * 60)),
+        ]]
         usage.value = [family.id: 1_640_000_000]
         plans.value = [family.id: FamilyPlan(
             expiresAt: Date(timeIntervalSinceNow: 200 * 24 * 60 * 60), renews: true, payerID: owner.id

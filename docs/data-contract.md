@@ -1,14 +1,16 @@
 # Aevum Data Contract
 
 Status: **Canonical v4**  
-Contract version: **4.2.0**  
-Effective: 2026-12-28 (4.1.0, 4.0.0, 3.4.0, 3.3.0, 3.2.0, 3.1.0, 3.0.0, 2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
+Contract version: **4.3.0**  
+Effective: 2026-12-28 (4.2.0, 4.1.0, 4.0.0, 3.4.0, 3.3.0, 3.2.0, 3.1.0, 3.0.0, 2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
 Tracks: [AEV-004](https://github.com/HybridCloudWorks/Proj-App_Aevum/issues/138)
 
 This document is the authoritative persistence contract shared by the
 Apple app, Firebase Security Rules, indexes, and backend processors. New fields or paths
 must be added here before production code depends on them. Breaking changes
 require a new major contract version and an explicit migration.
+
+**Version 4.3.0** adds `family_comments`, `family_reports` and `users/{uid}/blocked`.
 
 **Version 4.2.0** adds `repairOf`: a media item that is a repaired copy of another one.
 
@@ -168,6 +170,36 @@ the time, because nothing runs at the moment a plan ends.
 | `updatedAt` | timestamp | Server time |
 
 When two people pay for one family, the plan that lasts longest is shown.
+
+### `family_comments/{commentId}`
+
+What somebody in the family says about a media item or a person. Viewers may comment too.
+
+| Field | Type | Mutation |
+| --- | --- | --- |
+| `familyId`, `createdBy`, `createdAt` | ID, UID, server time | Immutable |
+| `aboutKind` | `item` or `person` | Immutable. A record is meant by its first page |
+| `aboutId` | document ID | Immutable; must exist in the same family |
+| `text` | string, 1 to 2,000 characters | Immutable |
+| `hidden` | boolean, required | Always the same as on its subject. Only the owner changes it |
+
+The author and the owner may delete a comment. Whoever may edit deletes the ones whose
+subject is gone. Hiding something hides its comments first.
+
+### `family_reports/{reportId}`
+
+Something a relative wants the owner to look at. Only the owner, the reporter and a
+platform admin can read or delete it, and nobody changes it.
+
+Fields: `familyId`, `kind` (`item`, `person` or `comment`), `targetId`, `reason`
+(`hurtful`, `private`, `untrue` or `other`), `note` (up to 500 characters),
+`reportedBy` and `createdAt`.
+
+### `users/{uid}/blocked/{memberId}`
+
+Whom this person doesn't want to hear from; only they can read it. Holds `createdAt`.
+The app leaves out what a blocked relative says or adds. The Rules don't, because the
+rest of the family still sees it.
 
 ### `family_successions/{familyId}`
 

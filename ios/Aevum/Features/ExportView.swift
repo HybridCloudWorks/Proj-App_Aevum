@@ -61,7 +61,8 @@ struct ExportView: View {
             Text("What you get")
         } footer: {
             Text("\(session.items.count) photos, pages and recordings, \(StorageAllowance.text(session.usedBytes)). Nothing in the archive changes."
-                + (session.hiddenCount == 0 ? "" : " What only you can see is in it too."))
+                + (session.hiddenCount == 0 ? "" : " What only you can see is in it too.")
+                + (session.blocked.isEmpty ? "" : " What somebody you blocked added is left out."))
         }
         Section {
             Button("Choose where to put it", systemImage: "folder") { isChoosing = true }

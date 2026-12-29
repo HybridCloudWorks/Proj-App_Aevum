@@ -58,6 +58,7 @@ struct ArchiveView: View {
                 SearchView()
             }
         }
+        .reportsAndBlocks()
         .environment(session)
         .environment(purchases)
         .task { await purchases.run() }

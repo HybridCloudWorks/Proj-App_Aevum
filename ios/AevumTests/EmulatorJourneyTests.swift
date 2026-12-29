@@ -322,6 +322,21 @@ final class EmulatorJourneyTests: XCTestCase {
         await assertRefusedReading("asking for everybody, hidden people included", backend.people(in: family, for: pretending))
         let seen = try await backend.imageData(at: XCTUnwrap(photo.originalPath))
         XCTAssertEqual(seen, image.data)
+        // Looking is enough to say something about it.
+        step("Theo comments, and reports one of Elena's")
+        let about = Comment(id: "theo-\(Self.run)", subject: .item(photo.id), text: "I know those hives", authorID: theo.id, addedAt: Date())
+        try await backend.add(about, in: family)
+        let said = try await first("the comment", in: backend.comments(in: family, for: theo)) { !$0.isEmpty }
+        XCTAssertEqual(said.map(\.text), ["I know those hives"])
+        XCTAssertEqual(said.first?.subject, .item(photo.id))
+        try await backend.send(
+            Report(id: "report-\(Self.run)", target: .item(photo.id), reason: .private, note: "", reporterID: theo.id, addedAt: Date()),
+            in: family
+        )
+        await assertRefusedReading("reading what others reported", backend.reports(in: family))
+        try await backend.block(elena.id, by: theo)
+        _ = try await first("Elena is blocked", in: backend.blocked(by: theo)) { $0 == [elena.id] }
+        try await backend.unblock(elena.id, by: theo)
         await assertRefused(.notAllowed, "a viewer adding a photo") {
             try await backend.add(image, of: [], to: family, by: theo)
         }
@@ -370,6 +385,8 @@ final class EmulatorJourneyTests: XCTestCase {
         await assertRefused(.ownsSharedArchive, "leaving Theo without an archive") {
             try await backend.deleteAccount(confirmedBy: self.apple("elena"), includingSharedArchives: false)
         }
+        let reports = try await first("the report", in: backend.reports(in: family)) { !$0.isEmpty }
+        XCTAssertEqual(reports.map(\.target), [.item(photo.id)])
         try await backend.handOver(family, to: members[0], by: elena)
         try await backend.deleteAccount(confirmedBy: apple("elena"), includingSharedArchives: false)
 
@@ -395,6 +412,10 @@ final class EmulatorJourneyTests: XCTestCase {
         _ = try await first("nothing is counted", in: backend.usedBytes(in: family)) { $0 == 0 }
         try await backend.deleteAccount(confirmedBy: apple("theo"), includingSharedArchives: false)
 
+        for collection in ["family_comments", "family_reports"] {
+            let left = try await ask("GET", collection)
+            XCTAssertNil(left["documents"], "\(collection) goes with the archive and its author")
+        }
         let plans = try await ask("GET", "family_successions")
         XCTAssertNil(plans["documents"], "Nobody is left waiting for an archive that is gone")
         let counts = try await ask("GET", "family_usage")

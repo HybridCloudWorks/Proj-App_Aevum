@@ -120,6 +120,8 @@ struct PersonView: View {
                 }
             }
 
+            Section("Comments") { CommentsSection(subject: .person(person.id)) }
+
             if session.canEdit {
                 Section {
                     Button("Remove from the tree", role: .destructive) { isConfirmingDelete = true }
@@ -127,6 +129,9 @@ struct PersonView: View {
             }
         }
         .toolbar {
+            if !session.isOwner {
+                Menu("More", systemImage: "ellipsis") { ReportButtons(target: .person(person.id)) }
+            }
             if session.canEdit {
                 Button("Edit", systemImage: "pencil") { editor = .existing(person.id) }
             }

@@ -168,7 +168,7 @@ struct FacesView: View {
             guard let former = photo.face(at: area) else { return }
             photo.untag(former.personID)
         }
-        await runner.run { try await session.backend.update(photo) }
+        await runner.run { try await session.update(photo) }
     }
 }
 

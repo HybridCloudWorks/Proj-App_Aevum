@@ -28,6 +28,9 @@ struct SharingView: View {
                     Text("Only these people. There are no public links.")
                 }
 
+                ReportsSection()
+                BlockedSection()
+
                 if session.isOwner {
                     Section {
                         ForEach(session.invitations) { invitation in
@@ -110,7 +113,7 @@ struct SharingView: View {
                 Task { await runner.run { try await session.backend.remove(member, from: session.family) } }
             }
         } message: { _ in
-            Text("They can no longer open the archive. What they added stays.")
+            Text("They can no longer open the archive. What they added stays, comments too.")
         }
         .confirmationDialog(
             handingOver.map { "Make \($0.name) the owner?" } ?? "",

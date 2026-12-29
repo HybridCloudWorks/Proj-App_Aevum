@@ -1,4 +1,4 @@
-// Canonical schema and authorization semantics: docs/data-contract.md (v4.2.0)
+// Canonical schema and authorization semantics: docs/data-contract.md (v4.3.0)
 rules_version = '2';
 
 service cloud.firestore {
@@ -128,6 +128,55 @@ service cloud.firestore {
         !collaboratorExistsAfter(familyId, newOwner) &&
         collaboratorAfter(familyId, oldOwner).data.role == 'editor' &&
         collaboratorAfter(familyId, oldOwner).data.status == 'active';
+    }
+
+    // ---- Comments and reports ----------------------------------------------
+    function commentTarget(kind, id) {
+      return kind == 'person'
+        ? /databases/$(database)/documents/family_members/$(id)
+        : /databases/$(database)/documents/media_items/$(id);
+    }
+
+    // Everybody in the family may comment on what they can see. A comment is as
+    // hidden as what it is about.
+    function commentCreateValid() {
+      let comment = request.resource.data;
+      let target = get(commentTarget(comment.aboutKind, comment.aboutId)).data;
+      return isSignedIn() &&
+        comment.keys().hasOnly([
+          'familyId', 'aboutKind', 'aboutId', 'text', 'hidden', 'createdBy', 'createdAt'
+        ]) &&
+        comment.aboutKind in ['item', 'person'] &&
+        comment.text is string &&
+        comment.text.size() > 0 &&
+        comment.text.size() <= 2000 &&
+        comment.createdBy == request.auth.uid &&
+        comment.createdAt == request.time &&
+        canReadFamily(comment.familyId) &&
+        target.familyId == comment.familyId &&
+        comment.hidden is bool &&
+        comment.hidden == (target.hidden != false) &&
+        (comment.hidden == false || isFamilyOwner(comment.familyId));
+    }
+
+    // Nobody can say who was offended by what, except the owner, the person who
+    // said so and whoever runs Aevum.
+    function reportCreateValid() {
+      let report = request.resource.data;
+      return isSignedIn() &&
+        report.keys().hasOnly([
+          'familyId', 'kind', 'targetId', 'reason', 'note', 'reportedBy', 'createdAt'
+        ]) &&
+        report.kind in ['item', 'person', 'comment'] &&
+        report.targetId is string &&
+        report.targetId.size() > 0 &&
+        report.targetId.size() <= 128 &&
+        report.reason in ['hurtful', 'private', 'untrue', 'other'] &&
+        report.note is string &&
+        report.note.size() <= 500 &&
+        report.reportedBy == request.auth.uid &&
+        report.createdAt == request.time &&
+        canReadFamily(report.familyId);
     }
 
     // ---- Passing the archive on after a long silence -----------------------
@@ -454,6 +503,16 @@ service cloud.firestore {
         protectedProfileKeysAbsent();
 
       allow delete: if isSignedIn() && request.auth.uid == userId;
+
+      // Whom somebody doesn't want to hear from. Nobody else gets to know.
+      match /blocked/{memberId} {
+        allow read, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+          request.auth.uid == userId &&
+          memberId != userId &&
+          request.resource.data.keys().hasOnly(['createdAt']) &&
+          request.resource.data.createdAt == request.time;
+      }
     }
 
     // -----------------------------------------------------------------------
@@ -636,6 +695,34 @@ service cloud.firestore {
         );
 
       allow delete: if canChangeContent();
+    }
+
+    // -----------------------------------------------------------------------
+    // What relatives say about a photo, a record, a story or a person. Whoever
+    // wrote a comment and the owner can take it away, and it goes with its subject.
+    // -----------------------------------------------------------------------
+    match /family_comments/{commentId} {
+      allow read: if canReadContent(resource.data) ||
+        (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if commentCreateValid();
+      allow update: if isFamilyOwner(resource.data.familyId) &&
+        request.resource.data.hidden is bool &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden']);
+      allow delete: if isFamilyOwner(resource.data.familyId) ||
+        (isSignedIn() && resource.data.createdBy == request.auth.uid) ||
+        (canWriteFamily(resource.data.familyId) &&
+          !existsAfter(commentTarget(resource.data.aboutKind, resource.data.aboutId)));
+    }
+
+    // -----------------------------------------------------------------------
+    // Something a relative wants the owner to look at.
+    // -----------------------------------------------------------------------
+    match /family_reports/{reportId} {
+      allow read, delete: if isAdmin() ||
+        isFamilyOwner(resource.data.familyId) ||
+        (isSignedIn() && resource.data.reportedBy == request.auth.uid);
+      allow create: if reportCreateValid();
+      allow update: if false;
     }
 
     // -----------------------------------------------------------------------
