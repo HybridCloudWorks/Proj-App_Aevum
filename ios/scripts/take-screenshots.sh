@@ -62,6 +62,7 @@ every_screen() {
   shoot "3-photos$ending" -demo-screen photos
   shoot "4-tree$ending" -demo-screen tree
   shoot "5-person$ending" -demo-screen person
+  shoot "19-hidden$ending" -demo-screen hidden
   shoot "6-photo$ending" -demo-screen photo
   shoot "7-sharing$ending" -demo-screen sharing
   shoot "11-export$ending" -demo-screen export

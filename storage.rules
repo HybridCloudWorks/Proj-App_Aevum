@@ -1,4 +1,4 @@
-// Canonical object paths and ownership semantics: docs/data-contract.md (v3.4.0)
+// Canonical object paths and ownership semantics: docs/data-contract.md (v4.0.0)
 //
 // Google lets one decision here read at most two Firestore documents, and refuses
 // the request when it needs a third. The emulator does not. So
@@ -37,6 +37,20 @@ service firebase.storage {
         (isSignedIn() &&
           family != null &&
           request.auth.uid in family.data.collaboratorIds);
+    }
+
+    // What the owner hid stays theirs, also for somebody who knows where it is.
+    function canReadMedia(familyId, mediaId) {
+      let family = familyDoc(familyId);
+      let media = mediaDoc(mediaId);
+      return isAdmin() ||
+        (isSignedIn() &&
+          family != null &&
+          (request.auth.uid == family.data.ownerId ||
+            (request.auth.uid in family.data.collaboratorIds &&
+              media != null &&
+              media.data.familyId == familyId &&
+              media.data.hidden == false)));
     }
 
     function canWriteFamily(familyId) {
@@ -85,7 +99,7 @@ service firebase.storage {
     // Canonical family media paths. Originals require a pre-reserved media
     // document owned by the uploader, are client-created once, and immutable.
     match /families/{familyId}/media/{mediaId}/original/{fileName} {
-      allow read: if canReadFamily(familyId);
+      allow read: if canReadMedia(familyId, mediaId);
       allow create: if resource == null &&
         canReadFamily(familyId) &&
         isReservedUpload(familyId, mediaId, fileName) &&
@@ -97,7 +111,7 @@ service firebase.storage {
 
     // Derivatives may be nested by source generation. Clients can read but not write.
     match /families/{familyId}/media/{mediaId}/derived/{allPaths=**} {
-      allow read: if canReadFamily(familyId);
+      allow read: if canReadMedia(familyId, mediaId);
       allow create, update, delete: if false;
     }
 

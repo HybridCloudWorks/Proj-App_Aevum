@@ -136,6 +136,18 @@ struct FamilyGraph {
     }
 }
 
+extension FamilyGraph {
+    /// What has to be hidden together with a person: every record and recording
+    /// about them, and the photos in which nobody else is named.
+    func itemsToHide(with person: Person, among items: [Photo]) -> [Photo] {
+        items.filter { item in
+            guard !item.isHidden, item.personIDs.contains(person.id) else { return false }
+            if item.record != nil || item.sound != nil { return true }
+            return !item.personIDs.contains { $0 != person.id && self[$0]?.isHidden == false }
+        }
+    }
+}
+
 private extension Array where Element: Equatable {
     mutating func appendIfMissing(_ element: Element) {
         if !contains(element) { append(element) }

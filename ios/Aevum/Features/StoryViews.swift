@@ -5,6 +5,7 @@ struct RecordStoryView: View {
     var personID: Person.ID?
     var photoID: Photo.ID?
 
+    @Environment(FamilySession.self) private var session
     @Environment(\.dismiss) private var dismiss
     @State private var recorder = StoryRecorder()
     @State private var isConfirmingDiscard = false
@@ -12,7 +13,7 @@ struct RecordStoryView: View {
     var body: some View {
         Group {
             if recorder.phase == .finished, let data = recorder.data {
-                StoryEditor(sound: data, seconds: Int(recorder.seconds.rounded()), personID: personID, photoID: photoID)
+                StoryEditor(sound: data, seconds: Int(recorder.seconds.rounded()), personID: personID, photoID: photoID, isHidden: startsHidden)
             } else {
                 NavigationStack {
                     recording
@@ -33,6 +34,11 @@ struct RecordStoryView: View {
         }
         .interactiveDismissDisabled(recorder.phase != .ready)
         .onDisappear { recorder.discard() }
+    }
+
+    /// About somebody or something hidden, so it starts out that way too.
+    private var startsHidden: Bool {
+        personID.flatMap { session.graph[$0]?.isHidden } ?? photoID.flatMap { id in session.photos.first { $0.id == id }?.isHidden } ?? false
     }
 
     private var recording: some View {
@@ -136,12 +142,12 @@ struct StoryEditor: View {
     @State private var isWriting = false
     @State private var couldNotWrite = false
 
-    init(sound: Data, seconds: Int, personID: Person.ID?, photoID: Photo.ID?) {
+    init(sound: Data, seconds: Int, personID: Person.ID?, photoID: Photo.ID?, isHidden: Bool) {
         self.sound = sound
         self.seconds = seconds
         self.photoID = photoID
         story = nil
-        _draft = State(initialValue: PhotoDraft(personIDs: personID.map { [$0] } ?? []))
+        _draft = State(initialValue: PhotoDraft(personIDs: personID.map { [$0] } ?? [], isHidden: isHidden))
     }
 
     init(story: Photo) {
@@ -149,7 +155,7 @@ struct StoryEditor: View {
         seconds = story.sound?.seconds ?? 0
         photoID = story.sound?.photoID
         self.story = story
-        _draft = State(initialValue: PhotoDraft(personIDs: story.personIDs, caption: story.caption, story: story.story))
+        _draft = State(initialValue: PhotoDraft(personIDs: story.personIDs, caption: story.caption, story: story.story, isHidden: story.isHidden))
     }
 
     private var title: String { draft.caption.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -188,6 +194,7 @@ struct StoryEditor: View {
                         draft.personIDs.append(person.id)
                     }
                 }
+                if session.isOwner { HiddenSection(isHidden: $draft.isHidden) }
             }
             .navigationTitle(story == nil ? "New story" : "Edit story")
             .navigationBarTitleDisplayMode(.inline)
@@ -222,6 +229,7 @@ struct StoryEditor: View {
             story.caption = draft.caption
             story.story = draft.story
             story.personIDs = draft.personIDs
+            story.isHidden = draft.isHidden
             if await runner.run({ try await session.backend.update(story) }) { dismiss() }
         } else if let sound {
             draft.sound = Sound(seconds: seconds, photoID: photoID)
@@ -290,7 +298,7 @@ struct StoryRow: View {
 
     private var detail: String {
         let teller = session.members.first { $0.id == story.addedBy }.map { "added by \($0.name)" }
-        return [story.sound?.length, teller].compactMap { $0 }.joined(separator: ", ")
+        return [story.isHidden ? "only you can see this" : nil, story.sound?.length, teller].compactMap { $0 }.joined(separator: ", ")
     }
 
     private func playOrPause() async {

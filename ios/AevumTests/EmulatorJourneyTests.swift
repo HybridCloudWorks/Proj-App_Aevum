@@ -79,6 +79,19 @@ final class EmulatorJourneyTests: XCTestCase {
         }
     }
 
+    /// What this device already knows can show first, so this waits for the server's own answer.
+    private func assertRefusedReading<Value>(
+        _ what: String, _ values: AsyncThrowingStream<Value, Error>, line: UInt = #line
+    ) async {
+        let reading = Task { for try await _ in values {} }
+        let patience = Task {
+            try await Task.sleep(for: .seconds(15))
+            reading.cancel()
+        }
+        await assertRefused(.notAllowed, what, line: line) { try await reading.value }
+        patience.cancel()
+    }
+
     /// Reads or writes as the server would. The word "owner" gets past the rules in
     /// Google's emulator, and only there.
     private func ask(_ method: String, _ path: String, _ fields: [String: Any]? = nil) async throws -> [String: Any] {
@@ -155,13 +168,13 @@ final class EmulatorJourneyTests: XCTestCase {
         let david = Person(name: "David")
         let graph = FamilyGraph([arthur])
         try await backend.save(graph.linking(david, as: .child, of: arthur), new: [david.id], in: family, by: elena)
-        let people = try await first("two people", in: backend.people(in: family)) { $0.count == 2 }
+        let people = try await first("two people", in: backend.people(in: family, for: elena)) { $0.count == 2 }
         XCTAssertEqual(people.first { $0.id == arthur.id }, arthur)
         XCTAssertEqual(people.first { $0.id == david.id }?.parentIDs, [arthur.id])
 
         let image = try smallPhoto()
         try await backend.add(image, of: [arthur.id], to: family, by: elena)
-        var photo = try await first("the photo", in: backend.photos(in: family)) { $0.first?.isVisible == true }[0]
+        var photo = try await first("the photo", in: backend.photos(in: family, for: elena)) { $0.first?.isVisible == true }[0]
         XCTAssertEqual(photo.personIDs, [arthur.id])
         let stored = try await backend.imageData(at: XCTUnwrap(photo.originalPath))
         XCTAssertEqual(stored, image.data, "The original is kept byte for byte")
@@ -170,7 +183,7 @@ final class EmulatorJourneyTests: XCTestCase {
         photo.place = arthur.birthPlace
         photo.name(CGRect(x: 0.25, y: 0, width: 0.5, height: 1), as: arthur.id)
         try await backend.update(photo)
-        let captioned = try await first("the caption", in: backend.photos(in: family)) { $0.first?.caption == "With the bees" }
+        let captioned = try await first("the caption", in: backend.photos(in: family, for: elena)) { $0.first?.caption == "With the bees" }
         XCTAssertEqual(captioned.first?.takenAt, photo.takenAt)
         XCTAssertEqual(captioned.first?.place, photo.place)
         XCTAssertEqual(captioned.first?.faces, photo.faces)
@@ -183,7 +196,7 @@ final class EmulatorJourneyTests: XCTestCase {
         await assertRefused(.notAllowed, "a photo over the free limit") {
             try await backend.add(image, of: [], to: family, by: elena)
         }
-        let untouched = try await first("only the first photo", in: backend.photos(in: family)) { $0.count == 1 }
+        let untouched = try await first("only the first photo", in: backend.photos(in: family, for: elena)) { $0.count == 1 }
         XCTAssertEqual(untouched.first?.id, photo.id)
 
         let invitation = try await backend.createInvitation(to: family, role: .viewer, by: elena)
@@ -215,14 +228,14 @@ final class EmulatorJourneyTests: XCTestCase {
         let draft = PhotoDraft(personIDs: [arthur.id], caption: "A letter", story: "Dear Mother", place: arthur.birthPlace, record: page)
         try await backend.add(PreparedFile(image), draft, to: family, by: elena)
         _ = try await first("both are counted", in: backend.usedBytes(in: family)) { $0 == StorageAllowance.free + size }
-        let two = try await first("two photos", in: backend.photos(in: family)) { $0.filter(\.isVisible).count == 2 }
+        let two = try await first("two photos", in: backend.photos(in: family, for: elena)) { $0.filter(\.isVisible).count == 2 }
         var letter = try XCTUnwrap(two.first { $0.id != photo.id })
         XCTAssertEqual(letter.record, page)
         XCTAssertEqual([letter.caption, letter.story, letter.place?.name], ["A letter", "Dear Mother", "Whitby"])
         XCTAssertNil(letter.takenAt, "The day it was scanned is not the day it was written")
         letter.record?.kind = .other
         try await backend.update(letter)
-        _ = try await first("another kind", in: backend.photos(in: family)) { $0.contains { $0.record?.kind == .other } }
+        _ = try await first("another kind", in: backend.photos(in: family, for: elena)) { $0.contains { $0.record?.kind == .other } }
         try await backend.delete(letter, from: family)
         _ = try await first("its space is back", in: backend.usedBytes(in: family)) { $0 == StorageAllowance.free }
         try await pretend(family, uses: size)
@@ -230,13 +243,13 @@ final class EmulatorJourneyTests: XCTestCase {
         step("Elena records a story")
         let sound = PreparedFile(sound: Data("not really a recording".utf8))
         try await backend.add(sound, PhotoDraft(personIDs: [arthur.id], caption: "The bees", sound: Sound(seconds: 74, photoID: photo.id)), to: family, by: elena)
-        let told = try await first("the story", in: backend.photos(in: family)) { $0.contains { $0.isVisible && $0.sound != nil } }
+        let told = try await first("the story", in: backend.photos(in: family, for: elena)) { $0.contains { $0.isVisible && $0.sound != nil } }
         let story = try XCTUnwrap(told.first { $0.sound != nil })
         XCTAssertEqual(story.sound, Sound(seconds: 74, photoID: photo.id))
         let heard = try await backend.imageData(at: XCTUnwrap(story.originalPath))
         XCTAssertEqual(heard, sound.data)
         try await backend.delete(story, from: family)
-        _ = try await first("only the photo is left", in: backend.photos(in: family)) { $0.count == 1 }
+        _ = try await first("only the photo is left", in: backend.photos(in: family, for: elena)) { $0.count == 1 }
 
         step("Elena exports the archive")
         let session = FamilySession(family: family, account: elena, backend: backend)
@@ -256,18 +269,24 @@ final class EmulatorJourneyTests: XCTestCase {
             .appending(path: "Photos/\(day.prefix(4))/\(day) With the bees.jpg")
         XCTAssertEqual(try? Data(contentsOf: exported), image.data, "The copy is the original, byte for byte")
 
+        step("Elena keeps somebody to herself")
+        var secret = Person(name: "Somebody Elena doesn't talk about")
+        try await backend.save([secret], new: [secret.id], in: family, by: elena)
+        secret.isHidden = true
+        let secretID = secret.id
+        try await backend.hide(secret, with: [], in: family)
+        _ = try await first("she still sees them", in: backend.people(in: family, for: elena)) {
+            $0.contains { $0.isHidden }
+        }
+
         // Theo cannot see anything until he uses the code, and then only look.
         step("Theo joins")
         let theo = try await signIn("theo", to: backend)
-        await assertRefused(.notAllowed, "reading a stranger's tree") {
-            for try await _ in backend.people(in: family) { return }
-        }
+        await assertRefusedReading("reading a stranger's tree", backend.people(in: family, for: theo))
         await assertRefused(.notAllowed, "opening a stranger's photo") {
             _ = try await backend.imageData(at: photo.originalPath!)
         }
-        await assertRefused(.notAllowed, "seeing what a stranger pays for") {
-            for try await _ in backend.plan(of: family) { return }
-        }
+        await assertRefusedReading("seeing what a stranger pays for", backend.plan(of: family))
         await assertRefused(.notAllowed, "paying for a stranger's family") {
             try await backend.claim("signed.by.apple", for: family, by: theo)
         }
@@ -286,6 +305,10 @@ final class EmulatorJourneyTests: XCTestCase {
         XCTAssertEqual(members, [Member(id: theo.id, name: "theo", role: .viewer)])
         let shared = try await first("Elena's plan covers Theo", in: backend.plan(of: family)) { $0 != nil }
         XCTAssertEqual(shared?.payerID, elena.id)
+        let known = try await first("the tree", in: backend.people(in: family, for: theo)) { !$0.isEmpty }
+        XCTAssertFalse(known.contains { $0.id == secretID }, "The server keeps them back")
+        let pretending = Account(id: elena.id, displayName: "")
+        await assertRefusedReading("asking for everybody, hidden people included", backend.people(in: family, for: pretending))
         let seen = try await backend.imageData(at: XCTUnwrap(photo.originalPath))
         XCTAssertEqual(seen, image.data)
         await assertRefused(.notAllowed, "a viewer adding a photo") {
@@ -321,14 +344,17 @@ final class EmulatorJourneyTests: XCTestCase {
         family = try await first("Theo owns it", in: backend.families(for: owner)) { $0.first?.memberIDs.count == 1 }[0]
         XCTAssertEqual(family.ownerID, theo.id)
         XCTAssertEqual(family.ownerName, "theo")
-        let kept = try await first("the photo is still there", in: backend.photos(in: family)) { !$0.isEmpty }
+        _ = try await first("he sees who Elena hid", in: backend.people(in: family, for: owner)) {
+            $0.contains { $0.id == secretID }
+        }
+        let kept = try await first("the photo is still there", in: backend.photos(in: family, for: owner)) { !$0.isEmpty }
         XCTAssertEqual(kept.first?.caption, "With the bees")
 
         try await backend.save(
             FamilyGraph(people).recordsChangedByRemoving(arthur.id), new: [], in: family, by: owner
         )
         try await backend.delete(photo, from: family)
-        let none = try await first("no photos", in: backend.photos(in: family)) { $0.isEmpty }
+        let none = try await first("no photos", in: backend.photos(in: family, for: owner)) { $0.isEmpty }
         XCTAssertTrue(none.isEmpty)
         _ = try await first("nothing is counted", in: backend.usedBytes(in: family)) { $0 == 0 }
         try await backend.deleteAccount(confirmedBy: apple("theo"), includingSharedArchives: false)

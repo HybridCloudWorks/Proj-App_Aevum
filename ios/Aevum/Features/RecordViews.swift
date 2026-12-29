@@ -119,7 +119,9 @@ struct AddRecordMenu: View {
             .ignoresSafeArea()
         }
         #endif
-        .sheet(item: $pages) { RecordEditor(images: $0.images, personID: personID) }
+        .sheet(item: $pages) { RecordEditor(
+                images: $0.images, personID: personID, isHidden: personID.flatMap { session.graph[$0]?.isHidden } ?? false
+            ) }
         .alert("That couldn't be read as a picture", isPresented: $couldNotRead) { Button("OK", role: .cancel) {} }
     }
 
@@ -175,11 +177,11 @@ struct RecordEditor: View {
     @State private var isReading = false
     @State private var foundNothing = false
 
-    init(images: [PreparedImage], personID: Person.ID?) {
+    init(images: [PreparedImage], personID: Person.ID?, isHidden: Bool) {
         self.images = images
         record = nil
         _kind = State(initialValue: .birth)
-        _draft = State(initialValue: PhotoDraft(personIDs: personID.map { [$0] } ?? []))
+        _draft = State(initialValue: PhotoDraft(personIDs: personID.map { [$0] } ?? [], isHidden: isHidden))
     }
 
     init(record: FamilyRecord) {
@@ -188,7 +190,7 @@ struct RecordEditor: View {
         _kind = State(initialValue: record.kind)
         _draft = State(initialValue: PhotoDraft(
             personIDs: record.personIDs, caption: record.pages[0].caption, story: record.text,
-            takenAt: record.date, place: record.place
+            takenAt: record.date, place: record.place, isHidden: record.isHidden
         ))
     }
 
@@ -232,6 +234,7 @@ struct RecordEditor: View {
                         draft.personIDs.append(person.id)
                     }
                 }
+                if session.isOwner { HiddenSection(isHidden: $draft.isHidden) }
             }
             .navigationTitle(record == nil ? "New record" : "Edit record")
             .navigationBarTitleDisplayMode(.inline)
@@ -364,6 +367,7 @@ struct RecordView: View {
 
     private func details(_ record: FamilyRecord) -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            if record.isHidden { HiddenBadge() }
             Text(record.title).font(.system(.title2, design: .serif, weight: .semibold))
             VStack(alignment: .leading, spacing: 4) {
                 if record.title != record.kind.title { Text(record.kind.title) }

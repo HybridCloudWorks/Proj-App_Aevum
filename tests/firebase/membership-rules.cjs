@@ -230,6 +230,7 @@ async function main() {
     await assertSucceeds(getDoc(doc(db("newcomer"), "families", familyId)));
     await assertFails(
       setDoc(doc(db("newcomer"), "family_members", "person"), {
+        hidden: false,
         familyId,
         createdBy: "newcomer",
         name: "Denied",
@@ -317,6 +318,7 @@ async function main() {
     // The old owner is now an editor: content yes, membership no.
     await assertSucceeds(
       setDoc(doc(db("owner"), "family_members", "person"), {
+        hidden: false,
         familyId,
         createdBy: "owner",
         name: "Allowed",

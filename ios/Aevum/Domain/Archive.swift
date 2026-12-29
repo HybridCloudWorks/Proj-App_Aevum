@@ -48,6 +48,8 @@ struct Person: Identifiable, Hashable, Sendable {
     var parentIDs: [String] = []
     var spouseIDs: [String] = []
     var photoID: String?
+    /// Only the owner of the archive can see this person.
+    var isHidden = false
 
     init(id: String = UUID().uuidString.lowercased(), name: String) {
         self.id = id
@@ -102,6 +104,8 @@ struct Photo: Identifiable, Hashable, Sendable {
     var record: RecordPage?
     /// Set when this is a recording and not a picture.
     var sound: Sound?
+    /// Only the owner of the archive can see this.
+    var isHidden = false
     var addedAt: Date
     var addedBy: String
     var status: Status = .uploaded

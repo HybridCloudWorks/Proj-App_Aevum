@@ -12,7 +12,7 @@ struct RootView: View {
         case let .noFamily(account):
             WelcomeView(account: account)
         case let .family(session):
-            ArchiveView(session: session).id(session.family.id)
+            ArchiveView(session: session).id(session.family.id).locksWhenLeft()
         case let .failed(_, error):
             ContentUnavailableView {
                 Label("Your archive didn't open", systemImage: "exclamationmark.triangle")
@@ -71,7 +71,7 @@ struct ArchiveView: View {
         switch DemoLaunch.current.screen {
         case "photos", "photo", "faces", "records": return .photos
         case "search": return .search
-        case "tree", "person", "map": return .tree
+        case "tree", "person", "hidden", "map": return .tree
         case "sharing", "export": return .sharing
         default: break
         }
