@@ -54,6 +54,7 @@ struct SharingView: View {
                     }
                 }
 
+                PassingOnSection()
                 SpaceSection()
                 PlanSection(isChoosing: $isChoosingPlan, isManaging: $isManagingPlan)
 

@@ -115,6 +115,17 @@ final class EmulatorJourneyTests: XCTestCase {
         ])
     }
 
+    /// Nor to wait for a year.
+    private func pretend(_ family: Family, lastSeen days: Double, asked: Double?) async throws {
+        func ago(_ days: Double) -> [String: Any] {
+            ["timestampValue": Date(timeIntervalSinceNow: -days * 24 * 60 * 60).ISO8601Format()]
+        }
+        _ = try await ask(
+            "PATCH", "family_successions/\(family.id)?updateMask.fieldPaths=lastSeenAt&updateMask.fieldPaths=askedAt",
+            ["lastSeenAt": ago(days), "askedAt": asked.map(ago) ?? ["nullValue": NSNull()]]
+        )
+    }
+
     /// Plays the server: answers the purchases that the app hands in.
     private func answerNextClaim(_ status: String, reason: String? = nil, plan family: Family? = nil) async throws {
         for _ in 0..<100 {
@@ -325,6 +336,31 @@ final class EmulatorJourneyTests: XCTestCase {
         let third = try await signIn("third", to: backend)
         await assertRefused(.invitationNotValid, "a used code") { try await backend.accept(found, as: third) }
 
+        step("Elena names Theo, and stays away")
+        _ = try await signIn("elena", to: backend)
+        try await backend.passOn(family, to: theo.id, after: .year)
+        let named = try await first("Theo is named", in: backend.succession(of: family)) { $0 != nil }
+        XCTAssertEqual(named?.heirID, theo.id)
+        XCTAssertEqual(named?.silence, .year)
+        _ = try await signIn("theo", to: backend)
+        await assertRefused(.notAllowed, "asking while Elena is around") {
+            try await backend.ask(for: family, true)
+        }
+        try await pretend(family, lastSeen: 366, asked: nil)
+        try await backend.ask(for: family, true)
+        await assertRefused(.notAllowed, "taking over on the same day") {
+            try await backend.takeOver(family, by: theo)
+        }
+        try await pretend(family, lastSeen: 400, asked: 31)
+        try await backend.takeOver(family, by: theo)
+        family = try await first("Theo owns it", in: backend.families(for: theo)) { $0.first?.ownerID == theo.id }[0]
+        let stays = try await first("Elena is still in it", in: backend.members(of: family)) { $0.first?.id == elena.id }
+        XCTAssertEqual(stays.map(\.role), [.editor])
+        try await backend.handOver(family, to: Member(id: elena.id, name: "elena", role: .editor), by: theo)
+        _ = try await signIn("elena", to: backend)
+        family = try await first("Elena has it back", in: backend.families(for: elena)) { $0.first?.ownerID == elena.id }[0]
+        try await backend.passOn(family, to: theo.id, after: .halfYear)
+
         step("Elena hands over and leaves")
         // Elena owns an archive Theo uses, so her account cannot simply vanish.
         _ = try await signIn("elena", to: backend)
@@ -359,6 +395,8 @@ final class EmulatorJourneyTests: XCTestCase {
         _ = try await first("nothing is counted", in: backend.usedBytes(in: family)) { $0 == 0 }
         try await backend.deleteAccount(confirmedBy: apple("theo"), includingSharedArchives: false)
 
+        let plans = try await ask("GET", "family_successions")
+        XCTAssertNil(plans["documents"], "Nobody is left waiting for an archive that is gone")
         let counts = try await ask("GET", "family_usage")
         XCTAssertNil(counts["documents"], "Deleting the archive leaves no count behind")
 

@@ -16,7 +16,11 @@ final class FamilySession {
     let backend: any ArchiveBackend
     var family: Family {
         // The owner sees more than relatives do, so a new one has to ask again.
-        didSet { if family.ownerID != oldValue.ownerID, !tasks.isEmpty { start() } }
+        didSet {
+            guard family.ownerID != oldValue.ownerID, !tasks.isEmpty else { return }
+            if !isOwner { Task { [family] in await SilenceReminder.plan(for: nil, of: family) } }
+            start()
+        }
     }
 
     private(set) var graph = FamilyGraph([])
@@ -31,6 +35,9 @@ final class FamilySession {
     private(set) var collaborators: [Member] = []
     private(set) var invitations: [Invitation] = []
     private(set) var plan: FamilyPlan?
+    private(set) var succession: Succession?
+    /// When a relative asked for the archive while its owner was away.
+    var askedWhileAway: Date?
     private(set) var uploads: [Upload] = []
     private(set) var usedBytes = 0
     private(set) var hasLoadedPeople = false
@@ -42,6 +49,8 @@ final class FamilySession {
 
     private var tasks: [Task<Void, Never>] = []
     private var invitationTask: Task<Void, Never>?
+    private var isOwnerHere = false
+    private var isShowingUp = false
 
     init(family: Family, account: Account, backend: any ArchiveBackend) {
         self.family = family
@@ -101,6 +110,7 @@ final class FamilySession {
                 session.plan = plan
                 session.hasLoadedPlan = true
             },
+            watchSuccession(),
         ]
         watchInvitationsIfOwner()
     }
@@ -131,6 +141,25 @@ final class FamilySession {
         }
     }
 
+    /// Most relatives get no answer here, and that is not a problem to show them.
+    private func watchSuccession() -> Task<Void, Never> {
+        let backend = backend
+        let family = family
+        return Task { [weak self] in
+            do {
+                for try await succession in backend.succession(of: family) {
+                    guard let self, !Task.isCancelled else { return }
+                    self.succession = succession
+                    if isOwner { await SilenceReminder.plan(for: succession, of: self.family) }
+                    await showUp()
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.succession = nil
+            }
+        }
+    }
+
     /// Only the owner may list invitations, and ownership can change hands.
     private func watchInvitationsIfOwner() {
         if isOwner, invitationTask == nil {
@@ -142,6 +171,41 @@ final class FamilySession {
             invitationTask = nil
             invitations = []
         }
+    }
+
+    // MARK: Passing it on
+
+    var heir: Member? { succession.flatMap { plan in members.first { $0.id == plan.heirID && $0.role != .owner } } }
+    var isHeir: Bool { succession?.heirID == account.id }
+
+    /// The owner's name as the tree of members shows it, which Apple may not give.
+    private var me: Account { Account(id: account.id, displayName: members.first { $0.id == account.id }?.name ?? account.displayName) }
+
+    func passOn(to heir: Account.ID?, after silence: Succession.Silence) async throws {
+        if let heir {
+            try await backend.passOn(family, to: heir, after: silence)
+        } else {
+            try await backend.stopPassingOn(family)
+        }
+    }
+
+    func ask(for wants: Bool) async throws { try await backend.ask(for: family, wants) }
+    func takeOver() async throws { try await backend.takeOver(family, by: me) }
+
+    /// The owner opened the archive, so it stays theirs. Call it only when they did:
+    /// not while it is locked, and not for something that runs in the background.
+    func ownerIsHere() async {
+        isOwnerHere = true
+        await showUp()
+    }
+
+    private func showUp() async {
+        guard isOwnerHere, isOwner, let succession, succession.needsSign(), !isShowingUp else { return }
+        isShowingUp = true
+        defer { isShowingUp = false }
+        if let asked = succession.askedAt { askedWhileAway = asked }
+        // Without a connection it goes out the next time the app opens.
+        try? await backend.passOn(family, to: succession.heirID, after: succession.silence)
     }
 
     // MARK: People

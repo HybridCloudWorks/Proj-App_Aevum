@@ -14,6 +14,8 @@ relatives its owner invites. The server is the Firebase project described in
   and stories
 - Hiding: the owner can keep a person, photo, record or story to themselves. The server refuses it to everybody
   else, also in the export a relative makes
+- Passing the archive on: the owner names a relative, who can take over after a long silence and thirty days' notice.
+  Opening the app stops it, and the server keeps the times
 - A lock with Face ID, Touch ID or Optic ID, off until somebody turns it on
 - Voice stories: a relative records one, about a person or a photo. The device can write down what is said
 - Records: certificates, letters and other papers, scanned or from photos, with as many pages as they have. The

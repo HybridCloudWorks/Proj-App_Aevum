@@ -339,6 +339,127 @@ async function main() {
     await assertFails(handOver("owner", "viewer", { family: { createdBy: "viewer" } }));
   });
 
+  // ---- Passing the archive on after a long silence -------------------------
+  const plan = (uid) => doc(db(uid), "family_successions", familyId);
+  const names = (heirId, changes = {}) => ({
+    heirId, silenceDays: 365, lastSeenAt: serverTimestamp(), askedAt: null, ...changes,
+  });
+  const silent = (lastSeen, asked) =>
+    asServer((server) =>
+      setDoc(doc(server, "family_successions", familyId), {
+        heirId: "viewer",
+        silenceDays: 365,
+        lastSeenAt: inDays(-lastSeen),
+        askedAt: asked === undefined ? null : inDays(-asked),
+      }));
+  // The exact batch the app sends when a relative takes the archive over.
+  function takeOver(uid, overrides = {}) {
+    const store = db(uid);
+    const batch = writeBatch(store);
+    batch.update(doc(store, "families", familyId), {
+      ownerId: uid, ownerName: uid, updatedAt: serverTimestamp(), ...overrides.family,
+    });
+    batch.delete(doc(store, "families", familyId, "collaborators", uid));
+    if (!overrides.dropOldOwner) {
+      batch.set(doc(store, "families", familyId, "collaborators", "owner"), {
+        userId: "owner", displayName: "Owner", role: "editor", status: "active", invitedBy: uid,
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...overrides.collaborator,
+      });
+    }
+    if (!overrides.keepPlan) batch.delete(doc(store, "family_successions", familyId));
+    return batch.commit();
+  }
+
+  await run("only the owner names who gets the archive, and only a relative", async () => {
+    for (const uid of ["editor", "viewer", "stranger"]) {
+      await assertFails(setDoc(plan(uid), names(uid)));
+      await assertFails(setDoc(plan(uid), names("viewer")));
+    }
+    await assertFails(setDoc(plan("owner"), names("owner")));
+    await assertFails(setDoc(plan("owner"), names("stranger")));
+    await assertFails(setDoc(plan("owner"), names("viewer", { silenceDays: 1 })));
+    await assertFails(setDoc(plan("owner"), names("viewer", { lastSeenAt: inDays(-400) })));
+    await assertFails(setDoc(plan("owner"), names("viewer", { askedAt: serverTimestamp() })));
+    await assertFails(setDoc(plan("owner"), names("viewer", { note: "x" })));
+    await assertSucceeds(getDoc(plan("viewer")));
+    await assertSucceeds(setDoc(plan("owner"), names("viewer")));
+    await assertSucceeds(getDoc(plan("owner")));
+    await assertSucceeds(getDoc(plan("viewer")));
+    await assertFails(getDoc(plan("editor")));
+    await assertFails(getDoc(plan("stranger")));
+    await assertFails(deleteDoc(plan("viewer")));
+    await assertSucceeds(deleteDoc(plan("owner")));
+  });
+
+  await run("the relative has to wait out the silence before asking", async () => {
+    const ask = (uid, changes = {}) => updateDoc(plan(uid), { askedAt: serverTimestamp(), ...changes });
+    await silent(364);
+    await assertFails(ask("viewer"));
+    await silent(366);
+    await assertFails(ask("editor"));
+    await assertFails(ask("viewer", { askedAt: inDays(-40) }));
+    await assertFails(ask("viewer", { silenceDays: 180 }));
+    await assertFails(ask("viewer", { lastSeenAt: inDays(-900) }));
+    await assertSucceeds(ask("viewer"));
+    await assertFails(takeOver("viewer"));
+    await assertSucceeds(updateDoc(plan("viewer"), { askedAt: null }));
+  });
+
+  await run("the owner showing up ends the request", async () => {
+    await silent(500, 31);
+    await assertSucceeds(updateDoc(plan("owner"), { lastSeenAt: serverTimestamp(), askedAt: null }));
+    await assertFails(takeOver("viewer"));
+    await assertFails(updateDoc(plan("viewer"), { askedAt: serverTimestamp() }));
+  });
+
+  await run("after thirty more days the relative takes over, all or nothing", async () => {
+    await silent(500, 29);
+    await assertFails(takeOver("viewer"));
+    await silent(500);
+    await assertFails(takeOver("viewer"));
+    await silent(20, 31);
+    await assertFails(takeOver("viewer"));
+    await silent(500, 31);
+    await assertFails(takeOver("editor"));
+    await assertFails(takeOver("viewer", { keepPlan: true }));
+    await assertFails(takeOver("viewer", { dropOldOwner: true }));
+    await assertFails(takeOver("viewer", { collaborator: { role: "viewer" } }));
+    await assertFails(takeOver("viewer", { family: { collaboratorIds: ["viewer"] } }));
+    await assertFails(takeOver("viewer", { family: { ownerId: "editor" } }));
+    await assertSucceeds(takeOver("viewer"));
+    await assertSucceeds(updateDoc(doc(db("viewer"), "families", familyId), {
+      name: "Kept going", updatedAt: serverTimestamp(),
+    }));
+    // Whoever comes back is still in the family, and can get it back.
+    await assertSucceeds(getDoc(doc(db("owner"), "families", familyId)));
+    await assertFails(deleteDoc(doc(db("owner"), "families", familyId)));
+    await assertSucceeds(handOver("viewer", "owner"));
+  });
+
+  await run("a relative who left gets nothing", async () => {
+    await silent(500, 31);
+    await assertSucceeds(leave("viewer"));
+    await assertFails(getDoc(plan("viewer")));
+    await assertFails(takeOver("viewer"));
+  });
+
+  await run("handing the archive over ends the plan", async () => {
+    await silent(500, 31);
+    const store = db("owner");
+    const batch = writeBatch(store);
+    batch.update(doc(store, "families", familyId), {
+      ownerId: "editor", ownerName: "editor", updatedAt: serverTimestamp(),
+    });
+    batch.delete(doc(store, "families", familyId, "collaborators", "editor"));
+    batch.set(doc(store, "families", familyId, "collaborators", "owner"), {
+      userId: "owner", displayName: "Owner", role: "editor", status: "active", invitedBy: "owner",
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    batch.delete(doc(store, "family_successions", familyId));
+    await assertSucceeds(batch.commit());
+    await assertFails(takeOver("viewer"));
+  });
+
   // ---- Paid status --------------------------------------------------------
   await run("nobody can grant their own family a paid plan", async () => {
     for (const uid of ["owner", "editor"]) {

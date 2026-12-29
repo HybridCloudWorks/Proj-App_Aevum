@@ -1,4 +1,4 @@
-// Canonical schema and authorization semantics: docs/data-contract.md (v4.0.0)
+// Canonical schema and authorization semantics: docs/data-contract.md (v4.1.0)
 rules_version = '2';
 
 service cloud.firestore {
@@ -128,6 +128,64 @@ service cloud.firestore {
         !collaboratorExistsAfter(familyId, newOwner) &&
         collaboratorAfter(familyId, oldOwner).data.role == 'editor' &&
         collaboratorAfter(familyId, oldOwner).data.status == 'active';
+    }
+
+    // ---- Passing the archive on after a long silence -----------------------
+    function successionPath(familyId) {
+      return /databases/$(database)/documents/family_successions/$(familyId);
+    }
+
+    // The owner names one relative, and shows up. Showing up ends any request.
+    function successionByOwner(familyId) {
+      let plan = request.resource.data;
+      return isFamilyOwner(familyId) &&
+        plan.keys().hasOnly(['heirId', 'silenceDays', 'lastSeenAt', 'askedAt']) &&
+        plan.heirId is string &&
+        plan.heirId != request.auth.uid &&
+        plan.heirId in familyDoc(familyId).data.collaboratorIds &&
+        plan.silenceDays in [180, 365, 730] &&
+        plan.lastSeenAt == request.time &&
+        plan.askedAt == null;
+    }
+
+    // Once the owner has been silent for that long, the relative may ask. They may
+    // also take that back.
+    function successionByHeir(familyId) {
+      let plan = resource.data;
+      return isSignedIn() &&
+        request.auth.uid == plan.heirId &&
+        canReadFamily(familyId) &&
+        request.resource.data.diff(plan).affectedKeys().hasOnly(['askedAt']) &&
+        (request.resource.data.askedAt == null ||
+          (plan.askedAt == null &&
+            request.resource.data.askedAt == request.time &&
+            request.time > plan.lastSeenAt + duration.value(plan.silenceDays, 'd')));
+    }
+
+    // Thirty more days without the owner, and the archive is the relative's. The
+    // old owner stays in it as an editor, so whoever comes back finds it.
+    function successionValid(familyId) {
+      let plan = get(successionPath(familyId)).data;
+      return isSignedIn() &&
+        request.auth.uid == plan.heirId &&
+        request.resource.data.ownerId == request.auth.uid &&
+        plan.askedAt != null &&
+        plan.askedAt > plan.lastSeenAt &&
+        request.time > plan.askedAt + duration.value(30, 'd') &&
+        !existsAfter(successionPath(familyId)) &&
+        ownershipHandoverValid(familyId);
+    }
+
+    // The old owner's place in the same batch.
+    function collaboratorSuccessionValid(familyId, userId) {
+      return isSignedIn() &&
+        userId == familyDoc(familyId).data.ownerId &&
+        familyAfter(familyId).data.ownerId == request.auth.uid &&
+        request.auth.uid != userId &&
+        request.resource.data.userId == userId &&
+        request.resource.data.invitedBy == request.auth.uid &&
+        request.resource.data.role == 'editor' &&
+        request.resource.data.status == 'active';
     }
 
     // True only in the batch that spends a pending, unexpired invitation to
@@ -432,6 +490,9 @@ service cloud.firestore {
         familyChangesOnly(['ownerId', 'ownerName', 'updatedAt']) &&
         ownershipHandoverValid(familyId)
       ) || (
+        familyChangesOnly(['ownerId', 'ownerName', 'updatedAt']) &&
+        successionValid(familyId)
+      ) || (
         canWriteFamily(familyId) &&
         request.auth.uid != resource.data.ownerId &&
         familyChangesOnly(['name', 'description', 'memberCount', 'updatedAt'])
@@ -452,7 +513,8 @@ service cloud.firestore {
           collaboratorRoleValid() &&
           collaboratorStatusValid() &&
           collaboratorMembershipConsistent(familyId, userId)
-        ) || collaboratorJoinValid(familyId, userId);
+        ) || collaboratorJoinValid(familyId, userId) ||
+          collaboratorSuccessionValid(familyId, userId);
 
         allow update: if (isAdmin() || isFamilyOwner(familyId)) &&
           request.resource.data.userId == resource.data.userId &&
@@ -487,6 +549,19 @@ service cloud.firestore {
       allow create: if isSignedIn() && invitationCreateValid(code);
       allow update: if invitationAcceptValid();
       allow delete: if isAdmin() || isFamilyOwner(resource.data.familyId);
+    }
+
+    // -----------------------------------------------------------------------
+    // Who gets the archive after its owner has been silent for long. Only the two
+    // of them know. It ends with the ownership it was made for.
+    // -----------------------------------------------------------------------
+    match /family_successions/{familyId} {
+      allow get: if isFamilyOwner(familyId) ||
+        (canReadFamily(familyId) && (resource == null || resource.data.heirId == request.auth.uid));
+      allow create: if successionByOwner(familyId);
+      allow update: if successionByOwner(familyId) || successionByHeir(familyId);
+      allow delete: if isFamilyOwner(familyId) ||
+        (isSignedIn() && familyAfter(familyId).data.ownerId == request.auth.uid);
     }
 
     // -----------------------------------------------------------------------

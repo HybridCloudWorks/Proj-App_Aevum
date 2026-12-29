@@ -42,6 +42,7 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     if let problem = session.problem { ProblemBanner(problem: problem) }
+                    AskedForArchiveBanner()
                     ForEach(session.uploads) { UploadRow(upload: $0) }
                     if width == .regular {
                         HStack(alignment: .top, spacing: 20) {

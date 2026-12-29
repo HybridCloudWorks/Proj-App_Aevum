@@ -17,6 +17,8 @@ final class DemoBackend: ArchiveBackend {
     private(set) var plans = Broadcast<[String: FamilyPlan]>([:])
     /// Bytes per family. Tests set it, because nobody wants to add a gigabyte.
     let usage = Broadcast<[String: Int]>([:])
+    /// Tests set the times in it, because nobody wants to wait a year.
+    let successions = Broadcast<[String: Succession]>([:])
     private var files: [String: Data] = [:]
 
     /// When set, the next call that writes throws it.
@@ -119,6 +121,37 @@ final class DemoBackend: ArchiveBackend {
             $0.ownerID = member.id
             $0.ownerName = member.name
         }
+        successions.value[family.id] = nil
+    }
+
+    func succession(of family: Family) -> AsyncThrowingStream<Succession?, Error> {
+        stream(successions) { $0[family.id] }
+    }
+
+    func passOn(_ family: Family, to heir: Account.ID, after silence: Succession.Silence) async throws {
+        try failIfAsked()
+        successions.value[family.id] = Succession(heirID: heir, silence: silence, lastSeen: Date())
+    }
+
+    func stopPassingOn(_ family: Family) async throws {
+        try failIfAsked()
+        successions.value[family.id] = nil
+    }
+
+    func ask(for family: Family, _ wants: Bool) async throws {
+        try failIfAsked()
+        guard let succession = successions.value[family.id], !wants || succession.canAsk() else { throw AevumError.notAllowed }
+        successions.value[family.id]?.askedAt = wants ? Date() : nil
+    }
+
+    func takeOver(_ family: Family, by account: Account) async throws {
+        try failIfAsked()
+        guard let succession = successions.value[family.id], succession.heirID == account.id, succession.canTakeOver()
+        else { throw AevumError.notAllowed }
+        try await handOver(
+            family, to: Member(id: account.id, name: account.displayName, role: .editor),
+            by: Account(id: family.ownerID, displayName: family.ownerName)
+        )
     }
 
     func leave(_ family: Family, as account: Account) async throws {
