@@ -11,6 +11,8 @@ struct PhotoView: View {
     @State private var runner = ActionRunner()
     @State private var isEditing = false
     @State private var isConfirmingDelete = false
+    @State private var isNamingFaces = Self.startsNamingFaces
+    @State private var showsNames = false
     @State private var original: URL?
 
     private var photo: Photo? { session.photos.first { $0.id == photoID } }
@@ -51,8 +53,25 @@ struct PhotoView: View {
 
     private func picture(_ photo: Photo) -> some View {
         StoredImage(path: photo.screenPath, maximumPixels: 2600, contentMode: .fit)
+            .overlay { names(on: photo) }
             .frame(maxWidth: .infinity, minHeight: 240)
             .accessibilityLabel(photo.caption.isEmpty ? "Photo" : photo.caption)
+    }
+
+    /// Names on the faces, for as long as somebody wants to see them.
+    @ViewBuilder
+    private func names(on photo: Photo) -> some View {
+        let faces = photo.faces.filter { session.graph[$0.personID] != nil }
+        if showsNames, !faces.isEmpty {
+            GeometryReader { frame in
+                ForEach(faces, id: \.self) { face in
+                    FaceMark(name: session.graph[face.personID]?.name)
+                        .frame(width: face.width * frame.size.width, height: face.height * frame.size.height)
+                        .position(x: face.area.midX * frame.size.width, y: face.area.midY * frame.size.height)
+                }
+            }
+            .allowsHitTesting(false)
+        }
     }
 
     private func details(_ photo: Photo) -> some View {
@@ -96,7 +115,11 @@ struct PhotoView: View {
                 if let original {
                     ShareLink(item: original)
                 }
+                if photo.faces.contains(where: { session.graph[$0.personID] != nil }) {
+                    Toggle("Names on the photo", systemImage: "person.text.rectangle", isOn: $showsNames)
+                }
                 if session.canEdit {
+                    Button("Say who is in it", systemImage: "person.crop.circle.badge.questionmark") { isNamingFaces = true }
                     Button("Edit", systemImage: "pencil") { isEditing = true }
                     Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
                 }
@@ -104,6 +127,7 @@ struct PhotoView: View {
         }
         .task(id: photo.originalPath) { original = await exportOriginal(photo) }
         .sheet(isPresented: $isEditing) { PhotoEditor(photo: photo) }
+        .sheet(isPresented: $isNamingFaces) { FacesView(photoIDs: [photo.id]) }
         .confirmationDialog(
             "Delete this photo for everyone?",
             isPresented: $isConfirmingDelete,
@@ -118,6 +142,14 @@ struct PhotoView: View {
             Text("The original and every copy are removed. This can't be undone.")
         }
         .disabled(runner.isRunning)
+    }
+
+    private static var startsNamingFaces: Bool {
+        #if DEBUG
+        DemoLaunch.current.screen == "faces"
+        #else
+        false
+        #endif
     }
 
     /// The untouched original, under a readable name, for sharing or saving.
@@ -185,7 +217,7 @@ private struct PhotoEditor: View {
                         let isTagged = photo.personIDs.contains(person.id)
                         Button {
                             if isTagged {
-                                photo.personIDs.removeAll { $0 == person.id }
+                                photo.untag(person.id)
                             } else {
                                 photo.personIDs.append(person.id)
                             }

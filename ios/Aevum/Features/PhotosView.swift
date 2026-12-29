@@ -83,7 +83,7 @@ struct PhotosView: View {
 
     private static var firstRoute: [Photo.ID] {
         #if DEBUG
-        if DemoLaunch.current.screen == "photo" { return ["photo-5"] }
+        if ["photo", "faces"].contains(DemoLaunch.current.screen) { return ["photo-5"] }
         #endif
         return []
     }

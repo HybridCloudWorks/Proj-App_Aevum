@@ -168,10 +168,12 @@ final class EmulatorJourneyTests: XCTestCase {
         photo.caption = "With the bees"
         photo.takenAt = Date(timeIntervalSince1970: 0)
         photo.place = arthur.birthPlace
+        photo.name(CGRect(x: 0.25, y: 0, width: 0.5, height: 1), as: arthur.id)
         try await backend.update(photo)
         let captioned = try await first("the caption", in: backend.photos(in: family)) { $0.first?.caption == "With the bees" }
         XCTAssertEqual(captioned.first?.takenAt, photo.takenAt)
         XCTAssertEqual(captioned.first?.place, photo.place)
+        XCTAssertEqual(captioned.first?.faces, photo.faces)
 
         // A free archive that is full takes nothing more.
         step("Elena fills the free space")

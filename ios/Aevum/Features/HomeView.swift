@@ -34,6 +34,7 @@ struct HomeView: View {
     @ScaledMetric(relativeTo: .title2) private var textScale = 1.0
     @State private var picked: [PhotosPickerItem] = []
     @State private var isAddingPerson = false
+    @State private var isNamingFaces = false
 
     var body: some View {
         NavigationStack {
@@ -47,6 +48,7 @@ struct HomeView: View {
                             VStack(spacing: 20) {
                                 familyCard
                                 mapCard
+                                facesCard
                                 actions
                             }
                             .frame(maxWidth: .infinity)
@@ -55,6 +57,7 @@ struct HomeView: View {
                         memory(height: 300)
                         familyCard
                         mapCard
+                        facesCard
                         actions
                     }
                     latest
@@ -67,6 +70,7 @@ struct HomeView: View {
         }
         .addsToArchive($picked)
         .sheet(isPresented: $isAddingPerson) { PersonEditor(purpose: .new) }
+        .sheet(isPresented: $isNamingFaces) { FacesView(photoIDs: unnamed.map(\.id)) }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             today = Date()
         }
@@ -176,6 +180,38 @@ struct HomeView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Family map").font(.system(.title3, design: .serif, weight: .semibold))
                             Text(stops.prefix(3).map(\.name).joined(separator: ", ") + (stops.count > 3 ? " and \(stops.count - 3) more" : ""))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.forward").foregroundStyle(.tertiary).accessibilityHidden(true)
+                    }
+                }
+                .contentShape(.rect(cornerRadius: 20))
+                .highlightsOnHover(cornerRadius: 20)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// Nobody was named in these yet. Oldest first: fewer people remember those.
+    private var unnamed: [Photo] {
+        session.photos.filter { photo in !photo.personIDs.contains { session.graph[$0] != nil } }.sorted { $0.date < $1.date }
+    }
+
+    @ViewBuilder
+    private var facesCard: some View {
+        let count = unnamed.count
+        if session.canEdit, count > 0 {
+            Button { isNamingFaces = true } label: {
+                HomeCard {
+                    HStack(spacing: 14) {
+                        Image(systemName: "person.crop.circle.badge.questionmark").font(.title2).foregroundStyle(.tint).frame(width: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Who is this?").font(.system(.title3, design: .serif, weight: .semibold))
+                            Text(count == 1 ? "1 photo has no names yet" : "\(count) photos have no names yet")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.leading)

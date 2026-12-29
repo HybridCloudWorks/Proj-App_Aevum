@@ -12,6 +12,8 @@ relatives its owner invites. The server is the Firebase project described in
 - One search across people, stories, captions, months and years
 - A family tree with parents, partners, children, brothers and sisters, dates that may be incomplete,
   and stories
+- Faces: the device finds where each one is and somebody in the family says who it is. The app never compares
+  faces and stores nothing about what they look like, only where they are in the photo
 - What happened in somebody's life, in order, with the places where it happened
 - A map of where the family was born, lived and took photos. Looking a place up sends the words typed for it to
   Apple Maps, and a photo's own location is only used when somebody asks for it
