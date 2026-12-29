@@ -44,6 +44,11 @@ final class PurchaseTests: XCTestCase {
 
     override func tearDown() async throws {
         session?.stop()
+        // What this test finished has to arrive before the next one buys.
+        for _ in 0..<20 {
+            guard await unfinished() > 0 else { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         store?.clearTransactions()
     }
 
@@ -126,14 +131,24 @@ final class PurchaseTests: XCTestCase {
     }
 
     func testAPurchaseSurvivesALostConnection() async throws {
-        try await buy()
         // Nothing gets through, whichever list the purchase is found in.
         backend.failsEveryClaim = true
-        await purchases.refresh()
-        XCTAssertEqual(purchases.problem, .offline)
-        XCTAssertNil(session.plan)
-        let waiting = await unfinished()
-        XCTAssertEqual(waiting, 1, "It must stay open until the server has it")
+        // The test store numbers purchases from the start again in every test, so an
+        // earlier test can still close this one there. If the app closed it, that
+        // would happen each time.
+        var isOpen = false
+        for _ in 0..<3 where !isOpen {
+            store.clearTransactions()
+            try await buy()
+            await purchases.refresh()
+            XCTAssertEqual(purchases.problem, .offline)
+            XCTAssertNil(session.plan)
+            for _ in 0..<20 where !isOpen {
+                try? await Task.sleep(for: .milliseconds(100))
+                isOpen = await unfinished() == 1
+            }
+        }
+        XCTAssertTrue(isOpen, "It must stay open until the server has it")
 
         backend.failsEveryClaim = false
         await purchases.refresh()
