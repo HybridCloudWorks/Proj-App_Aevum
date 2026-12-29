@@ -17,10 +17,11 @@ struct SearchView: View {
 
     var body: some View {
         let search = ArchiveSearch(text, in: decade)
-        let found = search.results(in: session.graph, session.photos, session.records)
+        let found = search.results(in: session.graph, session.photos, session.records, session.stories)
         let people = [.everything, .people].contains(scope) ? found.people : []
         let photos = [.everything, .photos].contains(scope) ? found.photos : []
         let records = [.everything, .records].contains(scope) ? found.records : []
+        let stories = scope == .everything ? found.stories : []
 
         NavigationStack {
             List {
@@ -62,9 +63,12 @@ struct SearchView: View {
                         }
                     }
                 }
+                if !stories.isEmpty {
+                    Section("Voice stories") { ForEach(stories) { StoryRow(story: $0) } }
+                }
             }
             .overlay {
-                if !search.isBlank, people.isEmpty, photos.isEmpty, records.isEmpty {
+                if !search.isBlank, people.isEmpty, photos.isEmpty, records.isEmpty, stories.isEmpty {
                     if text.isEmpty {
                         ContentUnavailableView("Nothing from those years", systemImage: "calendar")
                     } else {

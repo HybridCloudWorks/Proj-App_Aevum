@@ -100,6 +100,8 @@ struct Photo: Identifiable, Hashable, Sendable {
     var place: Place?
     /// Set when this is a page of a document and not a photo.
     var record: RecordPage?
+    /// Set when this is a recording and not a picture.
+    var sound: Sound?
     var addedAt: Date
     var addedBy: String
     var status: Status = .uploaded

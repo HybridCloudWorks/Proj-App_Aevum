@@ -35,6 +35,7 @@ struct HomeView: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var isAddingPerson = false
     @State private var isNamingFaces = false
+    @State private var isRecording = false
 
     var body: some View {
         NavigationStack {
@@ -70,6 +71,7 @@ struct HomeView: View {
         }
         .addsToArchive($picked)
         .sheet(isPresented: $isAddingPerson) { PersonEditor(purpose: .new) }
+        .sheet(isPresented: $isRecording) { RecordStoryView() }
         .sheet(isPresented: $isNamingFaces) { FacesView(photoIDs: unnamed.map(\.id)) }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             today = Date()
@@ -252,6 +254,8 @@ struct HomeView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                 AddPhotosButton(picked: $picked).labelStyle(HomeActionStyle())
                 Button { isAddingPerson = true } label: { Label("Add a person", systemImage: "person.badge.plus") }
+                    .labelStyle(HomeActionStyle())
+                Button { isRecording = true } label: { Label("Record a story", systemImage: "mic") }
                     .labelStyle(HomeActionStyle())
                 if session.isOwner {
                     Button { open(.sharing) } label: { Label("Invite a relative", systemImage: "envelope") }

@@ -10,6 +10,7 @@ struct PersonView: View {
     @State private var linking: FamilyGraph.Relation?
     @State private var isConfirmingDelete = false
     @State private var editedEvent: LifeEvent?
+    @State private var isRecording = false
 
     private var person: Person? { session.graph[personID] }
 
@@ -90,6 +91,16 @@ struct PersonView: View {
                 }
             }
 
+            let stories = session.stories(of: person)
+            if !stories.isEmpty || session.canEdit {
+                Section("Voice stories") {
+                    ForEach(stories) { StoryRow(story: $0) }
+                    if session.canEdit {
+                        Button("Record a story", systemImage: "mic") { isRecording = true }
+                    }
+                }
+            }
+
             let records = session.records(of: person)
             if !records.isEmpty || session.canEdit {
                 Section("Records") {
@@ -112,6 +123,7 @@ struct PersonView: View {
             }
         }
         .sheet(item: $editor) { PersonEditor(purpose: $0) }
+        .sheet(isPresented: $isRecording) { RecordStoryView(personID: person.id) }
         .sheet(item: $editedEvent) { EventEditor(personID: person.id, event: $0) }
         .sheet(item: $linking) { relation in LinkPicker(person: person, relation: relation) }
         .confirmationDialog(

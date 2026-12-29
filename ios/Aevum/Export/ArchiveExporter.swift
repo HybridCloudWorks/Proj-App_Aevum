@@ -100,7 +100,7 @@ final class ArchiveExporter {
             try Task.checkCancellation()
             guard item.photo.bytes == 0 || data.count == item.photo.bytes else { return item.id }
             try await files.write(data, to: item.file)
-            await files.writePreview(of: data, to: item.preview)
+            if item.photo.sound == nil { await files.writePreview(of: data, to: item.preview) }
             return nil
         } catch AevumError.unavailable {
             return item.id
@@ -128,7 +128,9 @@ actor ExportFolder {
 
     /// True when an earlier try finished this photo.
     func holds(_ item: ArchiveSnapshot.Item) -> Bool {
-        guard item.photo.bytes > 0, FileManager.default.fileExists(atPath: url(item.preview).path) else { return false }
+        guard item.photo.bytes > 0 else { return false }
+        // A recording has no picture for the page.
+        guard item.photo.sound != nil || FileManager.default.fileExists(atPath: url(item.preview).path) else { return false }
         let attributes = try? FileManager.default.attributesOfItem(atPath: url(item.file).path)
         return attributes?[.size] as? Int == item.photo.bytes
     }

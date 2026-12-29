@@ -138,6 +138,47 @@ class PreservationPipelineTest(unittest.TestCase):
         media_ref.update.assert_not_called()
         storage_client.assert_not_called()
 
+    def test_a_recording_is_archived_and_nothing_is_derived(self):
+        client, media_ref = firestore_for(
+            Snapshot(True, {"familyId": "family-a", "status": "uploaded"})
+        )
+        storage_client = Mock()
+        source, archive = Mock(), Mock()
+        source.name, archive.name = "demo-media", "demo-archive"
+        storage_client.bucket.side_effect = lambda name: (
+            archive if name == "demo-archive" else source
+        )
+        path = "families/family-a/media/media-a/original/story.m4a"
+        with (
+            patch.object(processor, "get_firestore_client", return_value=client),
+            patch.object(processor, "get_storage_client", return_value=storage_client),
+            patch.object(processor, "ARCHIVE_BUCKET", "demo-archive"),
+        ):
+            processor.process_upload(self.event(path, contentType="audio/mp4"))
+
+        source.copy_blob.assert_called_once()
+        self.assertEqual(
+            source.copy_blob.call_args.kwargs["new_name"],
+            "families/family-a/media/media-a/originals/42/story.m4a",
+        )
+        source.blob.return_value.download_to_filename.assert_not_called()
+        self.assertEqual(media_ref.update.call_args.args[0]["status"], "processed")
+
+    def test_other_sounds_and_videos_are_refused(self):
+        client, media_ref = firestore_for(
+            Snapshot(True, {"familyId": "family-a", "status": "uploaded"})
+        )
+        with (
+            patch.object(processor, "get_firestore_client", return_value=client),
+            patch.object(processor, "get_storage_client", return_value=Mock()),
+        ):
+            processor.process_upload(
+                self.event(
+                    "families/family-a/media/media-a/original/film.mp4", contentType="video/mp4"
+                )
+            )
+        self.assertEqual(media_ref.update.call_args.args[0]["status"], "processing_failed")
+
     def test_upload_if_absent_uses_create_only_precondition(self):
         bucket = Mock()
         bucket.name = "demo-media"

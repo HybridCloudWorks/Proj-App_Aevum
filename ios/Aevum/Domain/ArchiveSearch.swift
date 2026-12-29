@@ -7,7 +7,8 @@ struct ArchiveSearch {
         var people: [Person] = []
         var photos: [Photo] = []
         var records: [FamilyRecord] = []
-        var isEmpty: Bool { people.isEmpty && photos.isEmpty && records.isEmpty }
+        var stories: [Photo] = []
+        var isEmpty: Bool { people.isEmpty && photos.isEmpty && records.isEmpty && stories.isEmpty }
     }
 
     /// Ten years, such as the 1960s.
@@ -42,13 +43,14 @@ struct ArchiveSearch {
     /// Nothing was asked, which is not the same as nothing being found.
     var isBlank: Bool { words.isEmpty && decade == nil }
 
-    func results(in graph: FamilyGraph, _ photos: [Photo], _ records: [FamilyRecord] = []) -> Results {
+    func results(in graph: FamilyGraph, _ photos: [Photo], _ records: [FamilyRecord] = [], _ stories: [Photo] = []) -> Results {
         guard !isBlank else { return Results() }
         return Results(
             people: graph.people.filter { matches($0) },
             photos: photos.filter { matches($0, graph) }.sorted { $0.date > $1.date },
             // Its first page holds everything that was written about it.
-            records: records.filter { matches($0.pages[0], graph, also: $0.title + " " + $0.kind.title) }
+            records: records.filter { matches($0.pages[0], graph, also: $0.title + " " + $0.kind.title) },
+            stories: stories.filter { matches($0, graph) }
         )
     }
 

@@ -34,7 +34,7 @@ enum AevumError: LocalizedError, Equatable {
         case .unreadableImage:
             "That file couldn't be read as a photo."
         case .archiveFull:
-            "This archive has no room for that photo."
+            "This archive has no room for that."
         case .appleSignInFailed:
             "Sign in with Apple didn't finish. Try again."
         case .accountMismatch:

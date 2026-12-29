@@ -13,6 +13,7 @@ struct PhotoView: View {
     @State private var isConfirmingDelete = false
     @State private var isNamingFaces = Self.startsNamingFaces
     @State private var showsNames = false
+    @State private var isRecording = false
     @State private var original: URL?
 
     private var photo: Photo? { session.photos.first { $0.id == photoID } }
@@ -87,6 +88,16 @@ struct PhotoView: View {
             }
             if !photo.story.isEmpty { Text(photo.story) }
 
+            let stories = session.stories(about: photo)
+            if !stories.isEmpty || session.canEdit {
+                Divider()
+                Text("Voice stories").font(.headline)
+                ForEach(stories) { StoryRow(story: $0) }
+                if session.canEdit {
+                    Button("Record the story of this photo", systemImage: "mic") { isRecording = true }
+                }
+            }
+
             let people = photo.personIDs.compactMap { session.graph[$0] }
             if !people.isEmpty {
                 Divider()
@@ -127,6 +138,7 @@ struct PhotoView: View {
         }
         .task(id: photo.originalPath) { original = await images.file(of: photo) }
         .sheet(isPresented: $isEditing) { PhotoEditor(photo: photo) }
+        .sheet(isPresented: $isRecording) { RecordStoryView(photoID: photo.id) }
         .sheet(isPresented: $isNamingFaces) { FacesView(photoIDs: [photo.id]) }
         .confirmationDialog(
             "Delete this photo for everyone?",

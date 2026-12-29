@@ -146,7 +146,7 @@ struct UploadRow: View {
                 Button("Remove", systemImage: "xmark") { session.discard(upload) }.labelStyle(.iconOnly)
             } else {
                 ProgressView()
-                Text(upload.draft.record == nil ? "Adding a photo" : "Adding a page").font(.subheadline).foregroundStyle(.secondary)
+                Text(upload.draft.sound != nil ? "Adding a story" : upload.draft.record != nil ? "Adding a page" : "Adding a photo").font(.subheadline).foregroundStyle(.secondary)
                 Spacer()
             }
         }

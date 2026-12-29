@@ -356,14 +356,14 @@ async function main() {
   });
 
   await run("an upload is the one file that was reserved", async () => {
-    const upload = (uid, id, fileName, size) =>
+    const upload = (uid, id, fileName, size, contentType = "image/jpeg") =>
       uploadBytes(
         ref(
           testEnv.authenticatedContext(uid).storage(),
           `families/${familyId}/media/${id}/original/${fileName}`,
         ),
         new Uint8Array(size),
-        { contentType: "image/jpeg" },
+        { contentType },
       );
     await assertSucceeds(reserve("editor", "one", { bytes: 1000 }));
     await assertFails(upload("editor", "one", "photo.jpg", 1001));
@@ -372,6 +372,12 @@ async function main() {
     await assertFails(upload("owner", "one", "photo.jpg", 1000));
     await assertFails(upload("editor", "nothing-reserved", "photo.jpg", 1000));
     await assertSucceeds(upload("editor", "one", "photo.jpg", 1000));
+
+    // A recording is fine, and a film or a program is not.
+    await assertSucceeds(reserve("editor", "told", { bytes: 1000, fileName: "story.m4a" }));
+    await assertFails(upload("editor", "told", "story.m4a", 1000, "video/mp4"));
+    await assertFails(upload("editor", "told", "story.m4a", 1000, "audio/mp4; charset=x"));
+    await assertSucceeds(upload("editor", "told", "story.m4a", 1000, "audio/mp4"));
 
     // Somebody who was removed can't finish what they had reserved.
     await assertSucceeds(reserve("editor", "two", { bytes: 1000 }));
