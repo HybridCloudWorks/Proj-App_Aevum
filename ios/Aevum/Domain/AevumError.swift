@@ -17,6 +17,7 @@ enum AevumError: LocalizedError, Equatable {
     case planUsedElsewhere
     case exportNeedsSpace
     case exportNotWritten
+    case storyNotWritten
     case unavailable
 
     var errorDescription: String? {
@@ -51,6 +52,8 @@ enum AevumError: LocalizedError, Equatable {
             "There isn't enough room there for the whole archive. Make room, or choose another place."
         case .exportNotWritten:
             "Aevum couldn't write in that folder. It may be read-only, or the drive may be gone."
+        case .storyNotWritten:
+            "Apple Intelligence couldn't write a story from these facts. Try again, or write the first lines yourself."
         case .unavailable:
             "Something went wrong. Try again in a moment."
         }

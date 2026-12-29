@@ -100,7 +100,7 @@ struct PhotosView: View {
 
     private static var firstRoute: [Photo.ID] {
         #if DEBUG
-        if ["photo", "faces"].contains(DemoLaunch.current.screen) { return ["photo-5"] }
+        if ["photo", "faces", "repair"].contains(DemoLaunch.current.screen) { return ["photo-5"] }
         #endif
         return []
     }

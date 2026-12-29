@@ -140,11 +140,13 @@ extension FamilyGraph {
     /// What has to be hidden together with a person: every record and recording
     /// about them, and the photos in which nobody else is named.
     func itemsToHide(with person: Person, among items: [Photo]) -> [Photo] {
-        items.filter { item in
+        let hidden = items.filter { item in
             guard !item.isHidden, item.personIDs.contains(person.id) else { return false }
             if item.record != nil || item.sound != nil { return true }
             return !item.personIDs.contains { $0 != person.id && self[$0]?.isHidden == false }
         }
+        let ids = Set(hidden.map(\.id))
+        return hidden + items.filter { item in !item.isHidden && item.repairOf.map(ids.contains) ?? false }
     }
 }
 

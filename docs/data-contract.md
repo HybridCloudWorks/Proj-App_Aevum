@@ -1,14 +1,16 @@
 # Aevum Data Contract
 
 Status: **Canonical v4**  
-Contract version: **4.1.0**  
-Effective: 2026-12-28 (4.0.0, 3.4.0, 3.3.0, 3.2.0, 3.1.0, 3.0.0, 2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
+Contract version: **4.2.0**  
+Effective: 2026-12-28 (4.1.0, 4.0.0, 3.4.0, 3.3.0, 3.2.0, 3.1.0, 3.0.0, 2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
 Tracks: [AEV-004](https://github.com/HybridCloudWorks/Proj-App_Aevum/issues/138)
 
 This document is the authoritative persistence contract shared by the
 Apple app, Firebase Security Rules, indexes, and backend processors. New fields or paths
 must be added here before production code depends on them. Breaking changes
 require a new major contract version and an explicit migration.
+
+**Version 4.2.0** adds `repairOf`: a media item that is a repaired copy of another one.
 
 **Version 4.1.0** adds `family_successions`: the owner names a relative who can take the
 archive over after a long silence.
@@ -300,6 +302,7 @@ Canonical record for one client upload and all derivatives.
 | `storage.thumbnailPath` | string | after processing | Trusted processor only |
 | `memberIds` / `albumIds` | ID[] | no | Owner/editor editable |
 | `hidden` | boolean | yes | True when only the owner can see it. Only the owner changes it |
+| `repairOf` | media ID | no | Set once. This is a repaired copy of that item, shown only with it, hidden like it and deleted before it. `memberIds` stays empty |
 | `sound` | `{ seconds, photoId }` | no | Immutable. Missing on a picture. `photoId` is the photo the story is about, or null |
 | `record` | `{ id, kind, page }` or null | no | Owner/editor editable. Missing on a photo |
 | `faces` | face[] | no | Owner/editor editable |
