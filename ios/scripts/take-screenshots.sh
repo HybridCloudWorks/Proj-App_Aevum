@@ -33,7 +33,10 @@ shoot() {
   running="$(xcrun simctl spawn "$device" launchctl list | awk -v app="$bundle" 'index($0, app) && $1 ~ /^[0-9]+$/' || true)"
   if [ -z "$running" ]; then
     echo "::error::Aevum closed by itself on $name."
-    report="$(ls -t "$HOME/Library/Logs/DiagnosticReports"/Aevum*.ips 2>/dev/null | head -1 || true)"
+    local report="" file
+    for file in "$HOME/Library/Logs/DiagnosticReports"/Aevum*.ips; do
+      if [ -f "$file" ] && { [ -z "$report" ] || [ "$file" -nt "$report" ]; }; then report="$file"; fi
+    done
     if [ -n "$report" ]; then
       head -c 6000 "$report"
       grep -n -A 60 '"triggered"' "$report" | head -200 || true
