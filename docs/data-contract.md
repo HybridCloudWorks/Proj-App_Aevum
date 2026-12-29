@@ -1,14 +1,16 @@
 # Aevum Data Contract
 
 Status: **Canonical v3**  
-Contract version: **3.2.0**  
-Effective: 2026-12-28 (3.1.0, 3.0.0, 2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
+Contract version: **3.3.0**  
+Effective: 2026-12-28 (3.2.0, 3.1.0, 3.0.0, 2.1.0 and 2.0.0: 2026-12-28, 1.1.0: 2026-12-27, 1.0.0: 2026-08-29)  
 Tracks: [AEV-004](https://github.com/HybridCloudWorks/Proj-App_Aevum/issues/138)
 
 This document is the authoritative persistence contract shared by the
 Apple app, Firebase Security Rules, indexes, and backend processors. New fields or paths
 must be added here before production code depends on them. Breaking changes
 require a new major contract version and an explicit migration.
+
+**Version 3.3.0** adds `record` to a media item, which makes it a page of a document.
 
 **Version 3.2.0** adds `faces` to a photo: where somebody's face is, and who they are.
 
@@ -260,6 +262,7 @@ Canonical record for one client upload and all derivatives.
 | `storage.displayPath` | string | after processing | Trusted processor only |
 | `storage.thumbnailPath` | string | after processing | Trusted processor only |
 | `memberIds` / `albumIds` | ID[] | no | Owner/editor editable |
+| `record` | `{ id, kind, page }` or null | no | Owner/editor editable. Missing on a photo |
 | `faces` | face[] | no | Owner/editor editable |
 | `title`, `description`, `tags`, `date`, `place` | content | no | Owner/editor editable |
 | `createdAt` | timestamp | yes | Immutable |
@@ -268,6 +271,11 @@ Canonical record for one client upload and all derivatives.
 A **face** is `{ personId, x, y, width, height }`, as parts of the picture's width and
 height from the top left. The person is in `memberIds` too. It is a place in a picture and
 not a face print: nothing about what a face looks like may be stored.
+
+A **document** is every media item with the same `record.id`, in the order of `record.page`,
+which counts from 1. `kind` is `birth`, `marriage`, `death`, `census`, `military`, `travel`,
+`letter` or `other`. Title, date, place and people are the same on every page, and the text
+is on the first. Pages count towards the family's space like photos.
 
 Client lifecycle: `uploading -> uploaded | upload_failed`. A record counts from the moment
 it is reserved, so the app deletes its own reservations that were cut off an hour or more ago. Trusted preservation

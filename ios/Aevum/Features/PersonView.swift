@@ -90,6 +90,16 @@ struct PersonView: View {
                 }
             }
 
+            let records = session.records(of: person)
+            if !records.isEmpty || session.canEdit {
+                Section("Records") {
+                    ForEach(records) { record in
+                        NavigationLink { RecordView(recordID: record.id) } label: { RecordRow(record: record) }
+                    }
+                    if session.canEdit { AddRecordMenu(personID: person.id) }
+                }
+            }
+
             if session.canEdit {
                 Section {
                     Button("Remove from the tree", role: .destructive) { isConfirmingDelete = true }

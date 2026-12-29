@@ -30,7 +30,7 @@ final class ArchiveExporter {
     func start(in place: URL) {
         self.place = place
         snapshot = ArchiveSnapshot(
-            family: session.family, madeBy: session.account, people: session.people, photos: session.photos
+            family: session.family, madeBy: session.account, people: session.people, photos: session.items
         )
         resume()
     }

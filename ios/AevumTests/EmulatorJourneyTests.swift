@@ -211,10 +211,19 @@ final class EmulatorJourneyTests: XCTestCase {
         XCTAssertEqual(plan?.isActive(), true)
 
         step("The plan makes room")
-        try await backend.add(image, of: [], to: family, by: elena)
+        let page = RecordPage(recordID: "letter", kind: .letter, number: 2)
+        let draft = PhotoDraft(personIDs: [arthur.id], caption: "A letter", story: "Dear Mother", place: arthur.birthPlace, record: page)
+        try await backend.add(image, draft, to: family, by: elena)
         _ = try await first("both are counted", in: backend.usedBytes(in: family)) { $0 == StorageAllowance.free + size }
         let two = try await first("two photos", in: backend.photos(in: family)) { $0.filter(\.isVisible).count == 2 }
-        try await backend.delete(XCTUnwrap(two.first { $0.id != photo.id }), from: family)
+        var letter = try XCTUnwrap(two.first { $0.id != photo.id })
+        XCTAssertEqual(letter.record, page)
+        XCTAssertEqual([letter.caption, letter.story, letter.place?.name], ["A letter", "Dear Mother", "Whitby"])
+        XCTAssertNil(letter.takenAt, "The day it was scanned is not the day it was written")
+        letter.record?.kind = .other
+        try await backend.update(letter)
+        _ = try await first("another kind", in: backend.photos(in: family)) { $0.contains { $0.record?.kind == .other } }
+        try await backend.delete(letter, from: family)
         _ = try await first("its space is back", in: backend.usedBytes(in: family)) { $0 == StorageAllowance.free }
         try await pretend(family, uses: size)
 

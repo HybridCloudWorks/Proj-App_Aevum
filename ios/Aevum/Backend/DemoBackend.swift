@@ -243,7 +243,7 @@ final class DemoBackend: ArchiveBackend {
         stream(usage) { $0[family.id] ?? 0 }
     }
 
-    func add(_ image: PreparedImage, of personIDs: [String], to family: Family, by account: Account) async throws {
+    func add(_ image: PreparedImage, _ draft: PhotoDraft, to family: Family, by account: Account) async throws {
         try failIfAsked()
         let used = usage.value[family.id, default: 0] + image.data.count
         guard used <= StorageAllowance.bytes(with: plans.value[family.id]) else { throw AevumError.notAllowed }
@@ -252,7 +252,9 @@ final class DemoBackend: ArchiveBackend {
         let path = "families/\(family.id)/media/\(id)/original/photo.\(image.fileExtension)"
         files[path] = image.data
         allPhotos.value[family.id, default: []].append(Photo(
-            id: id, personIDs: personIDs, takenAt: image.takenAt, addedAt: Date(), addedBy: account.id,
+            id: id, caption: draft.caption, story: draft.story, personIDs: draft.personIDs,
+            takenAt: draft.takenAt ?? (draft.record == nil ? image.takenAt : nil), place: draft.place,
+            record: draft.record, addedAt: Date(), addedBy: account.id,
             bytes: image.data.count, originalPath: path
         ))
     }
@@ -391,6 +393,18 @@ final class DemoBackend: ArchiveBackend {
                 originalPath: path
             ))
         }
+        for page in 1...2 {
+            let path = "families/\(family.id)/media/letter-\(page)/original/photo.jpg"
+            files[path] = Self.letter(page: page)
+            photos.append(Photo(
+                id: "letter-\(page)", caption: "Ines writes home",
+                story: page == 1 ? "Dear Mother, the sea here is grey and the people are kind." : "",
+                personIDs: ["ines"],
+                takenAt: Calendar.current.date(from: DateComponents(year: 1951, month: 10, day: 3)), place: whitby,
+                record: RecordPage(recordID: "letter", kind: .letter, number: page),
+                addedAt: Date(timeIntervalSinceNow: -86400), addedBy: owner.id, status: .processed, originalPath: path
+            ))
+        }
         allPhotos.value = [family.id: photos]
         usage.value = [family.id: 1_640_000_000]
         plans.value = [family.id: FamilyPlan(
@@ -400,6 +414,23 @@ final class DemoBackend: ArchiveBackend {
             code: InvitationCode(rawValue: "7KQ2M9XWT4HB6RNP")!, familyID: family.id, familyName: family.name,
             role: .viewer, createdBy: owner.id, expiresAt: Date(timeIntervalSinceNow: 5 * 24 * 60 * 60)
         )]
+    }
+
+    private static func letter(page: Int) -> Data {
+        let size = CGSize(width: 600, height: 800)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { context in
+            UIColor(red: 0.95, green: 0.91, blue: 0.80, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let words = page == 1
+                ? "Whitby, 3 October 1951\n\nDear Mother,\n\nthe sea here is grey\nand the people are kind."
+                : "Arthur has shown me\nhis bees.\n\nYour loving daughter,\nInes"
+            let font = UIFont(name: "SnellRoundhand", size: 40) ?? .italicSystemFont(ofSize: 36)
+            words.draw(in: CGRect(x: 60, y: 90, width: 500, height: 640), withAttributes: [
+                .font: font, .foregroundColor: UIColor(red: 0.16, green: 0.18, blue: 0.35, alpha: 1),
+            ])
+        }
     }
 
     private static func picture(hue: CGFloat, symbol: String, tall: Bool) -> Data {
